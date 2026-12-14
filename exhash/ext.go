@@ -11,54 +11,11 @@ import (
 	"crypto/cipher"
 	cryptorand "crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	b64 "encoding/base64"
 	"io"
 
 	"github.com/cockroachdb/errors"
 )
-
-// FSDecrypt https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-/encrypt-key-encryption-configuration-case
-//
-// Deprecated: FSDecrypt uses AES-CBC without authentication, which is vulnerable to padding oracle attacks.
-// Use FSDecryptGCM (AES-GCM) for new implementations. This function is retained only for Feishu API backward compatibility.
-func FSDecrypt(encrypt string, key string) (string, error) {
-	buf, err := b64.StdEncoding.DecodeString(encrypt)
-	if err != nil {
-		return "", errors.Wrap(err, "base64 decode error")
-	}
-	if len(buf) < aes.BlockSize {
-		return "", errors.New("cipher too short")
-	}
-
-	// 使用SHA256哈希密钥
-	keyBs := sha256.Sum256([]byte(key))
-	block, err := aes.NewCipher(keyBs[:sha256.Size])
-	if err != nil {
-		return "", errors.Wrap(err, "create cipher error")
-	}
-
-	// 提取IV和密文
-	iv := buf[:aes.BlockSize]
-	buf = buf[aes.BlockSize:]
-
-	// CBC模式要求密文长度是块大小的整数倍
-	if len(buf)%aes.BlockSize != 0 {
-		return "", errors.New("ciphertext is not a multiple of the block size")
-	}
-
-	// 解密
-	mode := cipher.NewCBCDecrypter(block, iv)
-	mode.CryptBlocks(buf, buf)
-
-	// 移除PKCS7 padding
-	buf, err = removePKCS7Padding(buf)
-	if err != nil {
-		return "", errors.Wrap(err, "remove padding error")
-	}
-
-	return string(buf), nil
-}
 
 // FSEncryptGCM encrypts data using AES-GCM for authenticated encryption.
 // GCM mode provides both confidentiality and authenticity.
@@ -140,28 +97,4 @@ func FSDecryptGCM(encrypt string, key string) (string, error) {
 	}
 
 	return string(plaintext), nil
-}
-
-// removePKCS7Padding removes PKCS7 padding using constant-time comparison
-// to mitigate padding oracle attacks when used with CBC mode.
-func removePKCS7Padding(data []byte) ([]byte, error) {
-	if len(data) == 0 {
-		return nil, errors.New("empty data")
-	}
-
-	padding := int(data[len(data)-1])
-	if padding == 0 || padding > len(data) || padding > aes.BlockSize {
-		return nil, errors.New("invalid padding size")
-	}
-
-	// Constant-time verification of all padding bytes to prevent timing side-channel attacks
-	expected := make([]byte, padding)
-	for i := range expected {
-		expected[i] = byte(padding)
-	}
-	if subtle.ConstantTimeCompare(data[len(data)-padding:], expected) != 1 {
-		return nil, errors.New("invalid padding bytes")
-	}
-
-	return data[:len(data)-padding], nil
 }

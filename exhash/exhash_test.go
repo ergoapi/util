@@ -7,7 +7,6 @@
 package exhash
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -306,25 +305,6 @@ func TestGenSha512(t *testing.T) {
 	}
 }
 
-func TestGenSha1(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{"empty", "", "da39a3ee5e6b4b0d3255bfef95601890afd80709"},
-		{"hello", "hello", "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"},
-		{"world", "world", "7c211433f02071597741e6ff5a8ea34789abbf43"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := GenSha1(tt.input)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
 func TestStringToNumber(t *testing.T) {
 	// 测试相同的字符串产生相同的哈希值
 	str := "test string"
@@ -350,142 +330,6 @@ func TestString(t *testing.T) {
 	assert.NotEqual(t, hash1, hash3, "Different strings should produce different hashes")
 }
 
-func TestHex(t *testing.T) {
-	tests := []struct {
-		name   string
-		input  string
-		length int
-		want   int // 期望的长度
-	}{
-		{"short", "test", 8, 8},
-		{"exact", "test", 16, 16},
-		{"long", "test", 20, 20},
-		{"zero length", "test", 0, 32},
-		{"negative length", "test", -1, 32},
-		{"exceed md5 length", "test", 50, 32},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Hex(tt.input, tt.length)
-			assert.Len(t, got, tt.want)
-			// 验证是十六进制字符串
-			for _, c := range got {
-				assert.True(t, (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
-			}
-		})
-	}
-}
-
-func TestMD5(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{"empty", "", "d41d8cd98f00b204e9800998ecf8427e"},
-		{"hello", "hello", "5d41402abc4b2a76b9719d911017c592"},
-		{"world", "world", "7d793037a0760186574b0282f2f435e7"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := MD5(tt.input)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestFSDecrypt(t *testing.T) {
-	// 这个测试需要一个有效的加密字符串
-	// 由于FSDecrypt是用于解密飞书的数据，我们需要模拟一个加密过程
-	t.Run("invalid base64", func(t *testing.T) {
-		_, err := FSDecrypt("invalid!@#", "key")
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "base64")
-	})
-
-	t.Run("cipher too short", func(t *testing.T) {
-		shortCipher := B64Encode("short")
-		_, err := FSDecrypt(shortCipher, "key")
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "cipher too short")
-	})
-
-	t.Run("invalid block size", func(t *testing.T) {
-		// 创建一个长度不是块大小整数倍的密文
-		invalidCipher := make([]byte, 17) // IV(16) + 1字节密文
-		encoded := B64EncodeBytes(invalidCipher)
-		_, err := FSDecrypt(encoded, "key")
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "not a multiple")
-	})
-}
-
-func TestRemovePKCS7Padding(t *testing.T) {
-	tests := []struct {
-		name    string
-		input   []byte
-		want    []byte
-		wantErr bool
-	}{
-		{
-			name:    "empty data",
-			input:   []byte{},
-			want:    nil,
-			wantErr: true,
-		},
-		{
-			name:    "valid padding 1",
-			input:   []byte("hello\x01"),
-			want:    []byte("hello"),
-			wantErr: false,
-		},
-		{
-			name:    "valid padding 3",
-			input:   []byte("hello\x03\x03\x03"),
-			want:    []byte("hello"),
-			wantErr: false,
-		},
-		{
-			name:    "full block padding",
-			input:   bytes.Repeat([]byte{16}, 16),
-			want:    []byte{},
-			wantErr: false,
-		},
-		{
-			name:    "invalid padding size",
-			input:   []byte("hello\x20"), // padding > block size
-			want:    nil,
-			wantErr: true,
-		},
-		{
-			name:    "invalid padding bytes",
-			input:   []byte("hello\x03\x02\x03"), // inconsistent padding
-			want:    nil,
-			wantErr: true,
-		},
-		{
-			name:    "padding larger than data",
-			input:   []byte("\x10"),
-			want:    nil,
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := removePKCS7Padding(tt.input)
-			if tt.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.Equal(t, tt.want, got)
-			}
-		})
-	}
-}
-
 func BenchmarkB64Encode(b *testing.B) {
 	data := strings.Repeat("hello world", 100)
 	b.ResetTimer()
@@ -507,14 +351,6 @@ func BenchmarkGenSha256(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = GenSha256(data)
-	}
-}
-
-func BenchmarkMD5(b *testing.B) {
-	data := strings.Repeat("hello world", 100)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = MD5(data)
 	}
 }
 

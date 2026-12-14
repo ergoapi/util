@@ -7,12 +7,10 @@
 package name
 
 import (
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"strings"
-
-	"github.com/ergoapi/util/exhash"
 )
 
 // GuessPluralName returns the plural form of the word
@@ -47,7 +45,9 @@ func Limit(s string, count int) string {
 	if len(s) < count {
 		return s
 	}
-	return fmt.Sprintf("%s-%s", s[:count-6], exhash.Hex(s, 5))
+	// 保留已有资源名称的五位后缀，避免升级后同一输入生成不同名称。
+	digest := md5.Sum([]byte(s))
+	return s[:count-6] + "-" + hex.EncodeToString(digest[:3])[:5]
 }
 
 // SafeConcatName concatenates the given strings with a dash and returns a string

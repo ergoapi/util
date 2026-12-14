@@ -154,22 +154,3 @@ func TestFSDecryptGCMInvalidInput(t *testing.T) {
 		})
 	}
 }
-
-// Test that original FSDecrypt still works for backward compatibility
-func TestFSDecryptBackwardCompatibility(t *testing.T) {
-	// This test ensures the original FSDecrypt function is unchanged
-	// We're not testing its functionality extensively since it's for Feishu compatibility
-	key := "test-key"
-
-	// Test that it returns error for invalid input
-	_, err := FSDecrypt("invalid-base64!", key)
-	if err == nil {
-		t.Error("Expected error for invalid base64")
-	}
-
-	// Test that it returns error for too short cipher
-	_, err = FSDecrypt("dGVzdA==", key) // "test" in base64
-	if err == nil {
-		t.Error("Expected error for cipher too short")
-	}
-}

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **exhash** 移除 `MD5`、`Hex` 和 `GenSha1`。新摘要可使用 `GenSha256` 或 `GenSha512`，已有摘要需要单独迁移。`name.Limit` 保持原有名称后缀。
+- **exhash** 移除 `FSDecrypt` 及其内部填充处理函数。`FSDecryptGCM` 无法解密原有的飞书 AES-CBC 密文。
+
 ## [2026-05-27]
 
 ### Added

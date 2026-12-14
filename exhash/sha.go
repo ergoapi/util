@@ -14,7 +14,6 @@
 package exhash
 
 import (
-	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
@@ -33,14 +32,6 @@ func GenSha256(code string) string {
 // GenSha512 生成sha512
 func GenSha512(code string) string {
 	s := sha512.New()
-	s.Write([]byte(code))
-	return hex.EncodeToString(s.Sum(nil))
-}
-
-// GenSha1 生成SHA1哈希值
-// Deprecated: SHA1已不安全，仅用于向后兼容。新代码应使用SHA256或更安全的哈希算法
-func GenSha1(code string) string {
-	s := sha1.New()
 	s.Write([]byte(code))
 	return hex.EncodeToString(s.Sum(nil))
 }
