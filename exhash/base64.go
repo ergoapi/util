@@ -14,10 +14,11 @@
 package exhash
 
 import (
-	"bytes"
 	b32 "encoding/base32"
 	b64 "encoding/base64"
 	"math/big"
+	"slices"
+	"strings"
 
 	"github.com/ergoapi/util/common"
 
@@ -60,35 +61,24 @@ func B58Encode(data []byte) string {
 		return ""
 	}
 
-	// 将字节数组转换为大整数
-	intBytes := big.NewInt(0).SetBytes(data)
+	number := new(big.Int).SetBytes(data)
+	base := big.NewInt(int64(len(common.Base58table)))
+	var remainder big.Int
+	result := make([]byte, 0, len(data)+len(data)/2+1)
+	for number.Sign() > 0 {
+		number.QuoRem(number, base, &remainder)
+		result = append(result, common.Base58table[remainder.Int64()])
+	}
 
-	// 计算前导零的数量
-	leadingZeros := 0
-	for _, b := range data {
-		if b == 0 {
-			leadingZeros++
-		} else {
+	for _, value := range data {
+		if value != 0 {
 			break
 		}
-	}
-
-	// 转换为base58
-	var result []byte
-	int0, int58 := big.NewInt(0), big.NewInt(58)
-
-	for intBytes.Cmp(big.NewInt(0)) > 0 {
-		intBytes.DivMod(intBytes, int58, int0)
-		result = append(result, common.Base58table[int0.Int64()])
-	}
-
-	// 添加前导1（代表前导零）
-	for i := 0; i < leadingZeros; i++ {
 		result = append(result, '1')
 	}
 
-	// 反转结果
-	return string(reverseBytes(result))
+	slices.Reverse(result)
+	return string(result)
 }
 
 // B58Decode base58解码
@@ -97,36 +87,24 @@ func B58Decode(data string) ([]byte, error) {
 		return nil, errors.New("empty input")
 	}
 
-	// 计算前导1的数量（代表前导零）
-	leadingOnes := 0
-	for _, c := range data {
-		if c == '1' {
-			leadingOnes++
-		} else {
-			break
-		}
-	}
-
-	// 转换为大整数
-	int0 := big.NewInt(0)
-	for _, c := range []byte(data) {
-		index := bytes.IndexByte([]byte(common.Base58table), c)
+	digits := strings.TrimLeft(data, "1")
+	leadingZeros := len(data) - len(digits)
+	base := big.NewInt(int64(len(common.Base58table)))
+	var number big.Int
+	for pos := 0; pos < len(digits); pos++ {
+		index := strings.IndexByte(common.Base58table, digits[pos])
 		if index == -1 {
-			return nil, errors.Errorf("invalid base58 character: %c", c)
+			return nil, errors.Errorf("invalid base58 character: %c", digits[pos])
 		}
-		int0.Mul(int0, big.NewInt(58))
-		int0.Add(int0, big.NewInt(int64(index)))
+		number.Mul(&number, base)
+		number.Add(&number, big.NewInt(int64(index)))
 	}
 
-	// 转换为字节数组
-	result := int0.Bytes()
-
-	// 添加前导零
-	for i := 0; i < leadingOnes; i++ {
-		result = append([]byte{0}, result...)
+	if leadingZeros == 0 {
+		return number.Bytes(), nil
 	}
-
-	return result, nil
+	result := make([]byte, leadingZeros+(number.BitLen()+7)/8)
+	return number.FillBytes(result), nil
 }
 
 // B58DecodeString base58解码到字符串
@@ -153,13 +131,4 @@ func B32Decode(data string) (string, error) {
 		return "", errors.Wrap(err, "base32 decode failed")
 	}
 	return string(ds), nil
-}
-
-func reverseBytes(b []byte) []byte {
-	result := make([]byte, len(b))
-	copy(result, b)
-	for i := 0; i < len(result)/2; i++ {
-		result[i], result[len(result)-1-i] = result[len(result)-1-i], result[i]
-	}
-	return result
 }

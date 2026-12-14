@@ -8,6 +8,7 @@ package exhash
 
 import (
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -244,28 +245,13 @@ func TestB32Decode(t *testing.T) {
 	}
 }
 
-func TestReverseBytes(t *testing.T) {
-	tests := []struct {
-		name  string
-		input []byte
-		want  []byte
-	}{
-		{"empty", []byte{}, []byte{}},
-		{"single", []byte{1}, []byte{1}},
-		{"even", []byte{1, 2, 3, 4}, []byte{4, 3, 2, 1}},
-		{"odd", []byte{1, 2, 3}, []byte{3, 2, 1}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := reverseBytes(tt.input)
-			assert.Equal(t, tt.want, got)
-			// 确保原始切片没有被修改（空切片除外）
-			if len(tt.input) > 0 {
-				assert.NotSame(t, &tt.input[0], &got[0])
-			}
-		})
-	}
+func TestB58LongLeadingZeros(t *testing.T) {
+	data := append(make([]byte, 256), "hello"...)
+	encoded := strings.Repeat("1", 256) + "Cn8eVZg"
+	assert.Equal(t, encoded, B58Encode(data))
+	decoded, err := B58Decode(encoded)
+	require.NoError(t, err)
+	assert.Equal(t, data, decoded)
 }
 
 func TestGenSha256(t *testing.T) {
@@ -283,6 +269,7 @@ func TestGenSha256(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := GenSha256(tt.input)
 			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, String(tt.input))
 		})
 	}
 }
@@ -317,19 +304,6 @@ func TestStringToNumber(t *testing.T) {
 	assert.NotEqual(t, hash1, hash3, "Different strings should produce different hashes")
 }
 
-func TestString(t *testing.T) {
-	// 测试相同的字符串产生相同的哈希值
-	str := "test string"
-	hash1 := String(str)
-	hash2 := String(str)
-	assert.Equal(t, hash1, hash2, "Same string should produce same hash")
-	assert.Len(t, hash1, 64, "SHA256 hash should be 64 hex characters")
-
-	// 测试不同的字符串产生不同的哈希值
-	hash3 := String("different string")
-	assert.NotEqual(t, hash1, hash3, "Different strings should produce different hashes")
-}
-
 func BenchmarkB64Encode(b *testing.B) {
 	data := strings.Repeat("hello world", 100)
 	b.ResetTimer()
@@ -356,35 +330,20 @@ func BenchmarkGenSha256(b *testing.B) {
 
 // 测试并发安全性
 func TestConcurrentSafety(t *testing.T) {
-	data := "test data"
-	iterations := 100
-
-	t.Run("B64Encode concurrent", func(t *testing.T) {
-		for i := 0; i < iterations; i++ {
-			go func() {
-				result := B64Encode(data)
-				assert.NotEmpty(t, result)
-			}()
-		}
-	})
-
-	t.Run("B58Encode concurrent", func(t *testing.T) {
-		for i := 0; i < iterations; i++ {
-			go func() {
-				result := B58Encode([]byte(data))
-				assert.NotEmpty(t, result)
-			}()
-		}
-	})
-
-	t.Run("GenSha256 concurrent", func(t *testing.T) {
-		for i := 0; i < iterations; i++ {
-			go func() {
-				result := GenSha256(data)
-				assert.NotEmpty(t, result)
-			}()
-		}
-	})
+	var workers sync.WaitGroup
+	for _, data := range []string{"hello", "world"} {
+		want64 := B64Encode(data)
+		want58 := B58Encode([]byte(data))
+		wantHash := GenSha256(data)
+		workers.Go(func() {
+			for range 100 {
+				assert.Equal(t, want64, B64Encode(data))
+				assert.Equal(t, want58, B58Encode([]byte(data)))
+				assert.Equal(t, wantHash, GenSha256(data))
+			}
+		})
+	}
+	workers.Wait()
 }
 
 // 测试边界条件

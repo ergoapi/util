@@ -17,23 +17,19 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
-	"fmt"
 	"hash/fnv"
-	"io"
 )
 
 // GenSha256 生成sha256
 func GenSha256(code string) string {
-	s := sha256.New()
-	s.Write([]byte(code))
-	return hex.EncodeToString(s.Sum(nil))
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])
 }
 
 // GenSha512 生成sha512
 func GenSha512(code string) string {
-	s := sha512.New()
-	s.Write([]byte(code))
-	return hex.EncodeToString(s.Sum(nil))
+	sum := sha512.Sum512([]byte(code))
+	return hex.EncodeToString(sum[:])
 }
 
 // StringToNumber hashes a given string to a number
@@ -43,9 +39,9 @@ func StringToNumber(s string) uint32 {
 	return h.Sum32()
 }
 
-// String hashes a given string
+// String 返回字符串的 SHA-256 十六进制摘要。
+//
+// Deprecated: 请使用 GenSha256。
 func String(s string) string {
-	hash := sha256.New()
-	_, _ = io.WriteString(hash, s)
-	return fmt.Sprintf("%x", hash.Sum(nil))
+	return GenSha256(s)
 }

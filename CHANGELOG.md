@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **exhash** 减少 SHA-256、SHA-512 和 Base58 编解码的内存分配，尤其是解码包含大量前导 `1` 的数据时。
+
 ### Deprecated
+- **exhash** 弃用 `String`，推荐改用输出相同的 `GenSha256`。
 - **confirm** 弃用 `confirm` 包及 `confirm.Confirm`，推荐改用 [Huh](https://github.com/charmbracelet/huh) 的 `huh.NewConfirm()`，Go 导入路径为 `charm.land/huh/v2`。
 
 ### Removed
