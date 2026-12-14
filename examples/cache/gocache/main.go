@@ -14,41 +14,24 @@ import (
 	"github.com/ergoapi/util/cache"
 )
 
+type User struct {
+	ID   int64
+	Name string
+}
+
 func main() {
 	ctx := context.Background()
-	cache.InitGoCache()
-	if err := cache.Ping(ctx); err != nil {
-		return
+	backend := cache.NewGoCache(cache.WithExpiration(5 * time.Minute))
+	users := cache.New[User](backend, "example:users:")
+	load := func(context.Context) (User, error) {
+		log.Println("loading user")
+		return User{ID: 42, Name: "Alice"}, nil
 	}
-	log.Println("cache is ready")
-	if err := cache.Set(ctx, "key", "value"); err != nil {
-		panic(err)
-	}
-	value, err := cache.Get(ctx, "key")
-	if err != nil {
-		panic(err)
-	}
-	log.Println("value:", value)
-	if err := cache.Set(ctx, "key1", "value1", cache.WithExpiration(time.Second*15)); err != nil {
-		panic(err)
-	}
-	time.Sleep(time.Second * 10)
-	for {
-		if value, t, err := cache.GetWithTTL(ctx, "key1"); err != nil {
-			log.Println("key1 not found")
-			break
-		} else {
-			log.Println("key1 value:", value, t)
-			if value, err := cache.Get(ctx, "key"); err != nil {
-				log.Println("key not found")
-			} else {
-				log.Println("key value:", value)
-			}
-			time.Sleep(time.Second * 2)
+	for range 2 {
+		user, err := users.GetOrLoad(ctx, "42", load)
+		if err != nil {
+			log.Fatal(err)
 		}
-	}
-
-	if err := cache.Flush(ctx); err != nil {
-		panic(err)
+		log.Println(user.Name)
 	}
 }

@@ -8,53 +8,30 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"os"
 	"time"
 
 	"github.com/ergoapi/util/cache"
 )
 
 func main() {
-	ctx := context.Background()
-	redigo := cache.NewRedigo(
-		cache.WithRedisHost("10.143.5.228:6379"),
-		cache.WithRedisPassword("oxX5eh5OQuivaigheexahge5Nahth3xe"),
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	backend := cache.NewRedigo(
+		cache.WithRedisHost(os.Getenv("REDIS_ADDR")),
+		cache.WithRedisPassword(os.Getenv("REDIS_PASSWORD")),
 	)
-	if err := redigo.Ping(ctx); err != nil {
+	defer backend.Client.Close()
+	names := cache.New[string](backend, "example:names:")
+	name, err := names.Get(ctx, "42")
+	if errors.Is(err, cache.ErrNotFound) {
+		log.Println("cache miss")
 		return
 	}
-	log.Println("cache is ready")
-	if err := redigo.Set(ctx, "key", "value"); err != nil {
-		panic(err)
-	}
-	value, err := redigo.Get(ctx, "key")
 	if err != nil {
 		panic(err)
 	}
-	value, _ = cache.RedigoParse(value, "string")
-	log.Println("value: ", value)
-	if err := redigo.Set(ctx, "key1", "value1", cache.WithExpiration(time.Second*15)); err != nil {
-		panic(err)
-	}
-	time.Sleep(time.Second * 10)
-	for {
-		if value, t, err := redigo.GetWithTTL(ctx, "key1"); err != nil {
-			log.Println("key1 not found")
-			break
-		} else {
-			value, _ = cache.RedigoParse(value, "string")
-			log.Println("key1 value:", value, t)
-			if value, ttl, err := redigo.GetWithTTL(ctx, "key"); err != nil {
-				log.Println("key not found")
-			} else {
-				value, _ = cache.RedigoParse(value, "string")
-				log.Println("key value:", value, " ttl: ", ttl.Seconds())
-			}
-			time.Sleep(time.Second * 2)
-		}
-	}
-
-	// if err := redigo.Flush(ctx); err != nil {
-	// 	panic(err)
-	// }
+	log.Println(name)
 }
