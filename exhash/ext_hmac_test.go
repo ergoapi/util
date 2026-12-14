@@ -7,8 +7,11 @@
 package exhash
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestFSEncryptDecryptGCM(t *testing.T) {
@@ -59,33 +62,24 @@ func TestFSEncryptDecryptGCM(t *testing.T) {
 	}
 }
 
-func TestFSDecryptGCMTamperDetection(t *testing.T) {
-	plaintext := "Sensitive Feishu data"
-	key := "secure-key-123"
+func TestFSDecryptGCMLegacyFormat(t *testing.T) {
+	const encrypted = "ICEiIyQlJicoKSorkHa6aXtzaxBxJkOxBk6g6gMXi8p2jb3ZKfg7XdMiQA=="
+	const key = "fixture-only"
+	plaintext, err := FSDecryptGCM(encrypted, key)
+	require.NoError(t, err)
+	require.Equal(t, "兼容性测试", plaintext)
 
-	// Encrypt the data
-	encrypted, err := FSEncryptGCM(plaintext, key)
-	if err != nil {
-		t.Fatalf("Encryption failed: %v", err)
-	}
-
-	// Tamper with encrypted data
-	tampered := encrypted[:len(encrypted)-5] + "HACK!"
-
-	// Try to decrypt tampered data
-	_, err = FSDecryptGCM(tampered, key)
-	if err == nil {
-		t.Error("Expected error when decrypting tampered data")
-	} else if !strings.Contains(err.Error(), "authentication failed") && !strings.Contains(err.Error(), "base64") && !strings.Contains(err.Error(), "decryption failed") {
-		t.Errorf("Expected authentication error, got: %v", err)
-	}
-
-	// Try with wrong key
 	_, err = FSDecryptGCM(encrypted, "wrong-key")
-	if err == nil {
-		t.Error("Expected error with wrong key")
-	} else if !strings.Contains(err.Error(), "authentication failed") && !strings.Contains(err.Error(), "decryption failed") {
-		t.Errorf("Expected authentication error with wrong key, got: %v", err)
+	require.ErrorContains(t, err, "decryption failed")
+
+	raw, err := base64.StdEncoding.DecodeString(encrypted)
+	require.NoError(t, err)
+	for _, offset := range []int{0, 12, len(raw) - 1} {
+		raw[offset] ^= 1
+		got, err := FSDecryptGCM(base64.StdEncoding.EncodeToString(raw), key)
+		require.ErrorContains(t, err, "decryption failed")
+		require.Empty(t, got)
+		raw[offset] ^= 1
 	}
 }
 

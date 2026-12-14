@@ -7,6 +7,7 @@
 package expass
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -456,10 +457,10 @@ func TestAesDecryptGCM_ErrorCases(t *testing.T) {
 			errMsg:   "invalid encrypted data format",
 		},
 		{
-			name:     "损坏的加密数据",
-			data:     encrypted[:len(encrypted)-10] + "corrupted",
+			name:     "盐和 nonce 完整但认证标签不足",
+			data:     base64.StdEncoding.EncodeToString(make([]byte, 32+12+15)),
 			password: validPassword,
-			errMsg:   "",
+			errMsg:   "invalid encrypted data format",
 		},
 	}
 
@@ -468,9 +469,7 @@ func TestAesDecryptGCM_ErrorCases(t *testing.T) {
 			result, err := AesDecryptGCM(tt.data, tt.password)
 			require.Error(t, err)
 			assert.Empty(t, result)
-			if tt.errMsg != "" {
-				assert.Contains(t, err.Error(), tt.errMsg)
-			}
+			assert.Contains(t, err.Error(), tt.errMsg)
 		})
 	}
 }

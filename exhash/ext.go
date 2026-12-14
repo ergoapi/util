@@ -9,16 +9,26 @@ package exhash
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	cryptorand "crypto/rand"
 	"crypto/sha256"
 	b64 "encoding/base64"
-	"io"
 
 	"github.com/cockroachdb/errors"
 )
 
-// FSEncryptGCM encrypts data using AES-GCM for authenticated encryption.
-// GCM mode provides both confidentiality and authenticity.
+func newFSGCM(key string) (cipher.AEAD, error) {
+	digest := sha256.Sum256([]byte(key))
+	block, err := aes.NewCipher(digest[:])
+	if err != nil {
+		return nil, errors.Wrap(err, "create cipher error")
+	}
+	aesgcm, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, errors.Wrap(err, "create GCM error")
+	}
+	return aesgcm, nil
+}
+
+// FSEncryptGCM 使用 AES-GCM 加密，返回 nonce、密文和认证标签的 Base64 编码。
 func FSEncryptGCM(plaintext string, key string) (string, error) {
 	if plaintext == "" {
 		return "", errors.New("plaintext cannot be empty")
@@ -27,36 +37,12 @@ func FSEncryptGCM(plaintext string, key string) (string, error) {
 		return "", errors.New("key cannot be empty")
 	}
 
-	// Derive key from the main key
-	keyBs := sha256.Sum256([]byte(key))
-	encKey := keyBs[:32] // Use full 256-bit key for AES-256
-
-	block, err := aes.NewCipher(encKey)
+	aesgcm, err := newFSGCM(key)
 	if err != nil {
-		return "", errors.Wrap(err, "create cipher error")
+		return "", err
 	}
-
-	// Create GCM mode
-	aesgcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", errors.Wrap(err, "create GCM error")
-	}
-
-	// Generate cryptographically secure random nonce
-	nonce := make([]byte, aesgcm.NonceSize())
-	if _, err := io.ReadFull(cryptorand.Reader, nonce); err != nil {
-		return "", errors.Wrap(err, "generate nonce error")
-	}
-
-	// Encrypt and authenticate
-	encrypted := aesgcm.Seal(nil, nonce, []byte(plaintext), nil)
-
-	// Combine nonce + encrypted (which includes the auth tag)
-	result := make([]byte, len(nonce)+len(encrypted))
-	copy(result, nonce)
-	copy(result[len(nonce):], encrypted)
-
-	return b64.StdEncoding.EncodeToString(result), nil
+	encrypted := aesgcm.Seal(nil, nil, []byte(plaintext), nil)
+	return b64.StdEncoding.EncodeToString(encrypted), nil
 }
 
 // FSDecryptGCM decrypts data encrypted by FSEncryptGCM using AES-GCM.
@@ -66,32 +52,15 @@ func FSDecryptGCM(encrypt string, key string) (string, error) {
 		return "", errors.Wrap(err, "base64 decode error")
 	}
 
-	// Derive key
-	keyBs := sha256.Sum256([]byte(key))
-	encKey := keyBs[:32] // Use full 256-bit key for AES-256
-
-	block, err := aes.NewCipher(encKey)
+	aesgcm, err := newFSGCM(key)
 	if err != nil {
-		return "", errors.Wrap(err, "create cipher error")
+		return "", err
 	}
-
-	// Create GCM mode
-	aesgcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", errors.Wrap(err, "create GCM error")
-	}
-
-	// Minimum size: nonce + ciphertext + auth tag
-	if len(buf) < aesgcm.NonceSize()+aesgcm.Overhead() {
+	if len(buf) < aesgcm.Overhead() {
 		return "", errors.New("cipher too short")
 	}
 
-	// Extract nonce and ciphertext
-	nonce := buf[:aesgcm.NonceSize()]
-	ciphertext := buf[aesgcm.NonceSize():]
-
-	// Decrypt and verify
-	plaintext, err := aesgcm.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := aesgcm.Open(nil, nil, buf, nil)
 	if err != nil {
 		return "", errors.Wrap(err, "decryption failed")
 	}

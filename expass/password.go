@@ -20,6 +20,13 @@ import (
 	"golang.org/x/crypto/pbkdf2"
 )
 
+const (
+	defaultPBKDF2Iterations = 600_000
+	defaultSaltLength       = 32
+	derivedKeyLength        = 32
+	gcmOverhead             = 12 + 16 // 历史格式包含 12 字节 nonce 和 16 字节认证标签。
+)
+
 // Config holds configuration for password operations
 type Config struct {
 	PBKDF2Iterations int
@@ -30,8 +37,8 @@ type Config struct {
 // DefaultConfig returns default configuration
 func DefaultConfig() *Config {
 	return &Config{
-		PBKDF2Iterations: 600000, // OWASP 2024 recommendation
-		SaltLength:       32,
+		PBKDF2Iterations: defaultPBKDF2Iterations,
+		SaltLength:       defaultSaltLength,
 		BCryptCost:       bcrypt.DefaultCost,
 	}
 }
@@ -57,28 +64,31 @@ func CompareHash(hashedPassword, password []byte) bool {
 // SaltPbkdf2Pass generates a PBKDF2 hash with configurable iterations
 func SaltPbkdf2Pass(salt, password string, iterations int) string {
 	if iterations <= 0 {
-		iterations = DefaultConfig().PBKDF2Iterations
+		iterations = defaultPBKDF2Iterations
 	}
-	pwd := []byte(password)
-	saltBytes := []byte(salt)
-	digest := sha256.New
-	dk := pbkdf2.Key(pwd, saltBytes, iterations, 32, digest)
-	str := base64.StdEncoding.EncodeToString(dk)
-	return "pbkdf2_sha256" + "$" + strconv.FormatInt(int64(iterations), 10) + "$" + salt + "$" + str
+	digest := pbkdf2.Key([]byte(password), []byte(salt), iterations, derivedKeyLength, sha256.New)
+	return "pbkdf2_sha256$" + strconv.Itoa(iterations) + "$" + salt + "$" + base64.StdEncoding.EncodeToString(digest)
 }
 
 // SaltPbkdf2PassDefault generates a PBKDF2 hash with default iterations
 func SaltPbkdf2PassDefault(salt, password string) string {
-	return SaltPbkdf2Pass(salt, password, DefaultConfig().PBKDF2Iterations)
+	return SaltPbkdf2Pass(salt, password, defaultPBKDF2Iterations)
 }
 
-// deriveKey derives a 32-byte key from password using PBKDF2 (for AES-256)
-func deriveKey(password string, salt []byte) []byte {
-	return pbkdf2.Key([]byte(password), salt, DefaultConfig().PBKDF2Iterations, 32, sha256.New)
+func newPasswordGCM(password string, salt []byte) (cipher.AEAD, error) {
+	key := pbkdf2.Key([]byte(password), salt, defaultPBKDF2Iterations, derivedKeyLength, sha256.New)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create cipher")
+	}
+	aesgcm, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create GCM")
+	}
+	return aesgcm, nil
 }
 
-// AesEncryptGCM encrypts data using AES-GCM for authenticated encryption
-// GCM provides both confidentiality and authenticity in a single operation.
+// AesEncryptGCM 使用 AES-GCM 加密，返回盐、nonce、密文和认证标签的 Base64 编码。
 func AesEncryptGCM(data, password string) (string, error) {
 	if data == "" {
 		return "", errors.New("data cannot be empty")
@@ -87,39 +97,20 @@ func AesEncryptGCM(data, password string) (string, error) {
 		return "", errors.New("password cannot be empty")
 	}
 
-	// Generate random salt for key derivation
-	salt := make([]byte, 32)
+	salt := make([]byte, defaultSaltLength)
 	if _, err := io.ReadFull(cryptorand.Reader, salt); err != nil {
 		return "", errors.Wrap(err, "failed to generate salt")
 	}
 
-	// Derive key from password
-	key := deriveKey(password, salt)
-
-	block, err := aes.NewCipher(key)
+	aesgcm, err := newPasswordGCM(password, salt)
 	if err != nil {
-		return "", errors.Wrap(err, "failed to create cipher")
+		return "", err
 	}
 
-	// Create GCM mode
-	aesgcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to create GCM")
-	}
-
-	// Generate random nonce
-	nonce := make([]byte, aesgcm.NonceSize())
-	if _, err := io.ReadFull(cryptorand.Reader, nonce); err != nil {
-		return "", errors.Wrap(err, "failed to generate nonce")
-	}
-
-	// Encrypt and authenticate
-	encrypted := aesgcm.Seal(nil, nonce, []byte(data), salt)
-
-	// Combine salt + nonce + encrypted (which includes auth tag)
-	result := append(salt, nonce...)
-	result = append(result, encrypted...)
-
+	// 密文前缀与用作附加认证数据的盐必须使用独立的存储空间。
+	result := make([]byte, len(salt), len(salt)+aesgcm.Overhead()+len(data))
+	copy(result, salt)
+	result = aesgcm.Seal(result, nil, []byte(data), salt)
 	return base64.StdEncoding.EncodeToString(result), nil
 }
 
@@ -138,36 +129,16 @@ func AesDecryptGCM(data, password string) (string, error) {
 		return "", errors.Wrap(err, "failed to decode base64")
 	}
 
-	// Extract salt
-	if len(encrypted) < 32 {
+	if len(encrypted) < defaultSaltLength+gcmOverhead {
 		return "", errors.New("invalid encrypted data format")
 	}
-	salt := encrypted[:32]
-
-	// Derive key from password
-	key := deriveKey(password, salt)
-
-	block, err := aes.NewCipher(key)
+	salt := encrypted[:defaultSaltLength]
+	aesgcm, err := newPasswordGCM(password, salt)
 	if err != nil {
-		return "", errors.Wrap(err, "failed to create cipher")
+		return "", err
 	}
 
-	// Create GCM mode
-	aesgcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to create GCM")
-	}
-
-	// Extract nonce and ciphertext
-	if len(encrypted) < 32+aesgcm.NonceSize()+aesgcm.Overhead() {
-		return "", errors.New("invalid encrypted data format")
-	}
-
-	nonce := encrypted[32 : 32+aesgcm.NonceSize()]
-	ciphertext := encrypted[32+aesgcm.NonceSize():]
-
-	// Decrypt and verify (using salt as additional authenticated data)
-	plaintext, err := aesgcm.Open(nil, nonce, ciphertext, salt)
+	plaintext, err := aesgcm.Open(nil, nil, encrypted[defaultSaltLength:], salt)
 	if err != nil {
 		return "", errors.Wrap(err, "decryption failed")
 	}

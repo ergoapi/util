@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **exhash** 减少 SHA-256、SHA-512 和 Base58 编解码的内存分配，尤其是解码包含大量前导 `1` 的数据时。
+- **exhash / expass** 使用标准库自动生成 AES-GCM 的 nonce，保留原有密文格式。`expass` 在派生密钥前拒绝长度不足的密文。
 
 ### Fixed
 - **expass** 修复 `GenerateSecurePassword` 在长度小于必选字符类别数时可能无限重试的问题。
