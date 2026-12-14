@@ -9,6 +9,9 @@ package expass
 import (
 	cryptorand "crypto/rand"
 	"math/big"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
 	"github.com/ergoapi/util/common"
@@ -20,7 +23,7 @@ var (
 	AlphaNumSymbols = AlphaNum + common.Symbols
 )
 
-// NewPwGen generates a cryptographically secure random string with uniform distribution
+// NewPwGen 从字符集中均匀抽取 length 个 Unicode 码点。
 func NewPwGen(length int, chars string) (string, error) {
 	if length <= 0 {
 		return "", errors.New("length must be positive")
@@ -29,18 +32,26 @@ func NewPwGen(length int, chars string) (string, error) {
 		return "", errors.New("chars cannot be empty")
 	}
 
-	result := make([]byte, length)
-	charLen := big.NewInt(int64(len(chars)))
-
-	for i := 0; i < length; i++ {
-		// Use crypto/rand.Int for uniform distribution
-		n, err := cryptorand.Int(cryptorand.Reader, charLen)
+	count := utf8.RuneCountInString(chars)
+	var runes []rune
+	if count != len(chars) {
+		runes = []rune(chars)
+	}
+	var result strings.Builder
+	result.Grow(length)
+	limit := big.NewInt(int64(count))
+	for range length {
+		index, err := cryptorand.Int(cryptorand.Reader, limit)
 		if err != nil {
 			return "", errors.Wrap(err, "failed to generate random number")
 		}
-		result[i] = chars[n.Int64()]
+		if runes == nil {
+			result.WriteByte(chars[index.Int64()])
+		} else {
+			result.WriteRune(runes[index.Int64()])
+		}
 	}
-	return string(result), nil
+	return result.String(), nil
 }
 
 // PwGenNum generates a random string of the given length out of numeric characters
@@ -100,47 +111,29 @@ func (ps PasswordStrength) String() string {
 
 // CheckPasswordStrength analyzes password strength based on length and character variety
 func CheckPasswordStrength(password string) PasswordStrength {
-	length := len(password)
-	if length == 0 {
-		return StrengthVeryWeak
-	}
-
-	var (
-		hasLower   bool
-		hasUpper   bool
-		hasDigit   bool
-		hasSpecial bool
-	)
-
+	var hasLetter, hasUpper, hasDigit, hasSpecial bool
+	length := 0
 	for _, ch := range password {
+		length++
 		switch {
-		case ch >= 'a' && ch <= 'z':
-			hasLower = true
-		case ch >= 'A' && ch <= 'Z':
+		case unicode.IsUpper(ch) || unicode.IsTitle(ch):
 			hasUpper = true
-		case ch >= '0' && ch <= '9':
+		case unicode.IsLetter(ch):
+			hasLetter = true
+		case unicode.IsDigit(ch):
 			hasDigit = true
 		default:
 			hasSpecial = true
 		}
 	}
 
-	// Count character types
 	charTypes := 0
-	if hasLower {
-		charTypes++
-	}
-	if hasUpper {
-		charTypes++
-	}
-	if hasDigit {
-		charTypes++
-	}
-	if hasSpecial {
-		charTypes++
+	for _, present := range [...]bool{hasLetter, hasUpper, hasDigit, hasSpecial} {
+		if present {
+			charTypes++
+		}
 	}
 
-	// Evaluate strength based on length and character variety
 	switch {
 	case length < 6:
 		return StrengthVeryWeak
@@ -149,102 +142,61 @@ func CheckPasswordStrength(password string) PasswordStrength {
 			return StrengthWeak
 		}
 		return StrengthVeryWeak
-	case length < 12:
-		if charTypes >= 4 {
-			return StrengthFair
-		} else if charTypes >= 3 {
-			return StrengthWeak
-		}
-		return StrengthVeryWeak
-	case length < 16:
-		if charTypes >= 4 {
-			return StrengthStrong
-		} else if charTypes >= 3 {
-			return StrengthFair
-		}
-		return StrengthWeak
-	default:
-		if charTypes >= 4 {
-			return StrengthVeryStrong
-		} else if charTypes >= 3 {
-			return StrengthStrong
-		}
-		return StrengthFair
 	}
+
+	// 从 8 位起，每多 4 位或多一种超过两类的字符，强度提升一级。
+	strength := StrengthVeryWeak
+	if length >= 12 {
+		strength++
+	}
+	if length >= 16 {
+		strength++
+	}
+	if charTypes >= 3 {
+		strength++
+	}
+	if charTypes == 4 {
+		strength++
+	}
+	return strength
 }
 
 // GenerateSecurePassword generates a cryptographically secure password with specified requirements
 func GenerateSecurePassword(length int, requireUpper, requireLower, requireDigit, requireSpecial bool) (string, error) {
-	if length < 4 && (requireUpper && requireLower && requireDigit && requireSpecial) {
+	required := make([]string, 0, 4)
+	if requireUpper {
+		required = append(required, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	}
+	if requireLower {
+		required = append(required, "abcdefghijklmnopqrstuvwxyz")
+	}
+	if requireDigit {
+		required = append(required, common.DIGITS)
+	}
+	if requireSpecial {
+		required = append(required, "!@#$%^&*()_+-=[]{}|;:,.<>?")
+	}
+	if len(required) == 0 {
+		return PwGenAlphaNum(length)
+	}
+	if length < len(required) {
 		return "", errors.New("length too short for all requirements")
 	}
 
-	// Build character set based on requirements
-	var chars string
-	var required []string
-
-	if requireUpper {
-		upperChars := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-		chars += upperChars
-		required = append(required, upperChars)
-	}
-	if requireLower {
-		lowerChars := "abcdefghijklmnopqrstuvwxyz"
-		chars += lowerChars
-		required = append(required, lowerChars)
-	}
-	if requireDigit {
-		digitChars := "0123456789"
-		chars += digitChars
-		required = append(required, digitChars)
-	}
-	if requireSpecial {
-		specialChars := "!@#$%^&*()_+-=[]{}|;:,.<>?"
-		chars += specialChars
-		required = append(required, specialChars)
-	}
-
-	// Default to alphanumeric if no requirements
-	if chars == "" {
-		chars = AlphaNum
-	}
-
-	// Generate password ensuring all required character types
+	chars := strings.Join(required, "")
+	// 整串重试，保证所有符合约束的密码等概率出现。
+retry:
 	for {
 		password, err := NewPwGen(length, chars)
 		if err != nil {
 			return "", err
 		}
 
-		// Check if all requirements are met
-		allMet := true
 		for _, reqChars := range required {
-			found := false
-			for _, ch := range password {
-				if containsRune(reqChars, ch) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				allMet = false
-				break
+			if !strings.ContainsAny(password, reqChars) {
+				continue retry
 			}
 		}
-
-		if allMet || len(required) == 0 {
-			return password, nil
-		}
-		// Retry if requirements not met (rare for reasonable length passwords)
+		return password, nil
 	}
-}
-
-// containsRune checks if a string contains a specific rune
-func containsRune(s string, r rune) bool {
-	for _, ch := range s {
-		if ch == r {
-			return true
-		}
-	}
-	return false
 }

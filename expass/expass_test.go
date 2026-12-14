@@ -36,6 +36,21 @@ func TestCheckPasswordStrength(t *testing.T) {
 			expected: StrengthVeryWeak,
 		},
 		{
+			name:     "按字符数计算长度",
+			password: "aA1中!",
+			expected: StrengthVeryWeak,
+		},
+		{
+			name:     "无大小写的字母不算特殊符号",
+			password: "aA1你好世界你",
+			expected: StrengthWeak,
+		},
+		{
+			name:     "非 ASCII 大小写字母和数字",
+			password: "Éé３!!!!!",
+			expected: StrengthFair,
+		},
+		{
 			name:     "8位简单密码",
 			password: "password",
 			expected: StrengthVeryWeak,
@@ -120,6 +135,29 @@ func TestGenerateSecurePassword(t *testing.T) {
 			wantErr:        false,
 		},
 		{
+			name:         "一位无法包含两类字符",
+			length:       1,
+			requireUpper: true,
+			requireLower: true,
+			wantErr:      true,
+		},
+		{
+			name:         "两位无法包含三类字符",
+			length:       2,
+			requireUpper: true,
+			requireLower: true,
+			requireDigit: true,
+			wantErr:      true,
+		},
+		{
+			name:           "长度恰好满足四类字符",
+			length:         4,
+			requireUpper:   true,
+			requireLower:   true,
+			requireDigit:   true,
+			requireSpecial: true,
+		},
+		{
 			name:           "长度太短",
 			length:         3,
 			requireUpper:   true,
@@ -183,44 +221,17 @@ func TestGenerateSecurePassword(t *testing.T) {
 	}
 }
 
-func TestContainsRune(t *testing.T) {
-	tests := []struct {
-		name     string
-		s        string
-		r        rune
-		expected bool
-	}{
-		{
-			name:     "包含字符",
-			s:        "hello",
-			r:        'e',
-			expected: true,
-		},
-		{
-			name:     "不包含字符",
-			s:        "hello",
-			r:        'x',
-			expected: false,
-		},
-		{
-			name:     "空字符串",
-			s:        "",
-			r:        'a',
-			expected: false,
-		},
-		{
-			name:     "中文字符",
-			s:        "你好世界",
-			r:        '好',
-			expected: true,
-		},
-	}
+func TestNewPwGenUnicode(t *testing.T) {
+	got, err := NewPwGen(1, "中")
+	require.NoError(t, err)
+	assert.Equal(t, "中", got)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := containsRune(tt.s, tt.r)
-			assert.Equal(t, tt.expected, result)
-		})
+	const chars = "a中🎉"
+	got, err = NewPwGen(16, chars)
+	require.NoError(t, err)
+	assert.Len(t, []rune(got), 16)
+	for _, ch := range got {
+		assert.True(t, strings.ContainsRune(chars, ch))
 	}
 }
 
