@@ -46,6 +46,17 @@ func ApplyOptionsWithDefault(defaultOptions *Options, opts ...Option) *Options {
 	return returnedOptions
 }
 
+func (defaults *Options) expiration(options []Option) time.Duration {
+	expiration := defaults.Expiration
+	if len(options) != 0 {
+		expiration = ApplyOptionsWithDefault(defaults, options...).Expiration
+	}
+	if expiration <= 0 {
+		return 0
+	}
+	return expiration
+}
+
 // WithExpiration allows to specify an expiration time when setting a value.
 func WithExpiration(expiration time.Duration) Option {
 	return func(o *Options) {

@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/cockroachdb/errors"
 	redigo "github.com/gomodule/redigo/redis"
 )
 
@@ -21,113 +20,100 @@ type Redigo struct {
 }
 
 func NewRedigo(options ...Option) *Redigo {
-	client := &redigo.Pool{
-		MaxIdle:     30,
-		MaxActive:   30,
-		IdleTimeout: time.Duration(200),
-	}
-	opts := ApplyOptions(options...)
+	opts := ApplyOptionsWithDefault(&Options{
+		RedisMaxidle:     30,
+		RedisMaxactive:   30,
+		RedisIdleTimeout: 200 * time.Second,
+	}, options...)
 	if len(opts.RedisHost) == 0 {
 		opts.RedisHost = "127.0.0.1:6379"
 	}
-	client.Dial = func() (redigo.Conn, error) {
-		c, err := redigo.Dial("tcp", opts.RedisHost)
-		if err != nil {
-			return nil, err
-		}
-		if opts.RedisPassword != "" {
-			if _, err := c.Do("AUTH", opts.RedisPassword); err != nil {
-				c.Close()
-				return nil, err
+	client := &redigo.Pool{
+		MaxIdle:     opts.RedisMaxidle,
+		MaxActive:   opts.RedisMaxactive,
+		IdleTimeout: opts.RedisIdleTimeout,
+		DialContext: func(ctx context.Context) (redigo.Conn, error) {
+			return redigo.DialContext(ctx, "tcp", opts.RedisHost,
+				redigo.DialDatabase(opts.RedisDB),
+				redigo.DialUsername(opts.RedisUser),
+				redigo.DialPassword(opts.RedisPassword),
+				redigo.DialReadTimeout(3*time.Second),
+				redigo.DialWriteTimeout(3*time.Second))
+		},
+		TestOnBorrowContext: func(ctx context.Context, conn redigo.Conn, lastUsed time.Time) error {
+			if time.Since(lastUsed) < time.Minute {
+				return nil
 			}
-		}
-		return c, err
+			_, err := redigo.DoContext(conn, ctx, "PING")
+			return err
+		},
 	}
-	client.TestOnBorrow = pingRedis
 	return &Redigo{
 		Client:  client,
 		options: opts,
 	}
 }
 
-func pingRedis(c redigo.Conn, t time.Time) error {
-	_, err := c.Do("PING")
-	if err != nil {
-		return err
+func (g *Redigo) do(ctx context.Context, command string, args ...any) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return nil
-}
-
-func (g *Redigo) Get(_ context.Context, key string) (any, error) {
-	conn := g.Client.Get()
-	defer conn.Close()
-	reply, err := redigo.Bytes(conn.Do("GET", key))
+	conn, err := g.Client.GetContext(ctx)
 	if err != nil {
 		return nil, err
+	}
+	defer conn.Close()
+	return redigo.DoContext(conn, ctx, command, args...)
+}
+
+func (g *Redigo) Get(ctx context.Context, key string) (any, error) {
+	reply, err := redigo.Bytes(g.do(ctx, "GET", key))
+	if err == redigo.ErrNil {
+		return nil, ErrNotFound
 	}
 	return reply, err
 }
 
 // GetWithTTL returns data stored from a given key and its corresponding TTL
-func (g *Redigo) GetWithTTL(_ context.Context, key string) (any, time.Duration, error) {
-	conn := g.Client.Get()
-	defer conn.Close()
-	reply, err := redigo.Bytes(conn.Do("GET", key))
+func (g *Redigo) GetWithTTL(ctx context.Context, key string) (any, time.Duration, error) {
+	reply, err := redigo.Values(g.do(ctx, "EVAL", getWithTTLScript, 1, key))
+	if err == redigo.ErrNil {
+		return nil, 0, ErrNotFound
+	}
 	if err != nil {
 		return nil, 0, err
 	}
-	ttl, err := redigo.Int64(conn.Do("TTL", key))
-	if err != nil {
-		return reply, 0, err
-	}
-	if ttl == -2 {
-		return nil, 0, errors.Newf("key %s not found", key)
-	}
-	return reply, time.Duration(ttl), nil
+	return parseRedisTTL(reply)
 }
 
 // Set defines data in Redis for given key identifier
-func (g *Redigo) Set(_ context.Context, key string, value any, options ...Option) error {
-	conn := g.Client.Get()
-	defer conn.Close()
+func (g *Redigo) Set(ctx context.Context, key string, value any, options ...Option) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	opts := ApplyOptionsWithDefault(g.options, options...)
-	_, err = conn.Do("SET", key, data)
-	if err != nil {
-		return err
+	if expiration := g.options.expiration(options); expiration > 0 {
+		_, err = g.do(ctx, "SET", key, data, "PX", max(1, expiration.Milliseconds()))
+	} else {
+		_, err = g.do(ctx, "SET", key, data)
 	}
-	if opts.Expiration > 0 {
-		_, err = conn.Do("EXPIRE", key, opts.Expiration.Seconds())
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return err
 }
 
 // Delete removes data from Redis for given key identifier
-func (g *Redigo) Delete(_ context.Context, key string) error {
-	conn := g.Client.Get()
-	defer conn.Close()
-	_, err := redigo.Bool(conn.Do("DEL", key))
+func (g *Redigo) Delete(ctx context.Context, key string) error {
+	_, err := g.do(ctx, "DEL", key)
 	return err
 }
 
-// Flush resets all data in the store
-func (g *Redigo) Flush(_ context.Context) error {
-	conn := g.Client.Get()
-	defer conn.Close()
-	_, err := conn.Do("FLUSHALL")
+// Flush 清空当前 Redis 数据库，包括其他前缀的键。
+func (g *Redigo) Flush(ctx context.Context) error {
+	_, err := g.do(ctx, "FLUSHDB")
 	return err
 }
 
-func (g *Redigo) Ping(_ context.Context) error {
-	conn := g.Client.Get()
-	defer conn.Close()
-	_, err := conn.Do("PING")
+func (g *Redigo) Ping(ctx context.Context) error {
+	_, err := g.do(ctx, "PING")
 	return err
 }
 
@@ -143,11 +129,6 @@ func (g *Redigo) Exists(key string) bool {
 }
 
 func (g *Redigo) ReSet(key string, data any, options ...Option) error {
-	conn := g.Client.Get()
-	defer conn.Close()
-	if g.Exists(key) {
-		g.Delete(context.Background(), key)
-	}
 	return g.Set(context.Background(), key, data, options...)
 }
 

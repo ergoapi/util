@@ -10,7 +10,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/cockroachdb/errors"
 	gocache "github.com/patrickmn/go-cache"
 )
 
@@ -20,51 +19,66 @@ type GoCache struct {
 }
 
 func NewGoCache(options ...Option) *GoCache {
-	opts := ApplyOptions(options...)
+	opts := ApplyOptionsWithDefault(&Options{CleanupInterval: time.Minute}, options...)
 	return &GoCache{
 		Client:  gocache.New(opts.Expiration, opts.CleanupInterval),
 		options: opts,
 	}
 }
 
-func (g *GoCache) Get(_ context.Context, key string) (any, error) {
-	var err error
+func (g *GoCache) Get(ctx context.Context, key string) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	value, found := g.Client.Get(key)
 	if !found {
-		err = errors.Newf("key %s not found", key)
+		return nil, ErrNotFound
 	}
-	return value, err
+	return value, nil
 }
 
-func (g *GoCache) GetWithTTL(_ context.Context, key string) (any, time.Duration, error) {
-	var err error
-	value, t, found := g.Client.GetWithExpiration(key)
+func (g *GoCache) GetWithTTL(ctx context.Context, key string) (any, time.Duration, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	value, expiry, found := g.Client.GetWithExpiration(key)
 	if !found {
-		err = errors.Newf("key %s not found", key)
-		return value, 0, err
+		return nil, 0, ErrNotFound
 	}
-	return value, time.Until(t), nil
+	if expiry.IsZero() {
+		return value, NoExpiration, nil
+	}
+	return value, max(0, time.Until(expiry)), nil
 }
 
-func (g *GoCache) Set(_ context.Context, key string, value any, options ...Option) error {
-	opts := ApplyOptions(options...)
-	if opts == nil {
-		opts = g.options
+func (g *GoCache) Set(ctx context.Context, key string, value any, options ...Option) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	g.Client.Set(key, value, opts.Expiration)
+	expiration := g.options.expiration(options)
+	if expiration == 0 {
+		expiration = gocache.NoExpiration
+	}
+	g.Client.Set(key, value, expiration)
 	return nil
 }
 
-func (g *GoCache) Delete(_ context.Context, key string) error {
+func (g *GoCache) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	g.Client.Delete(key)
 	return nil
 }
 
-func (g *GoCache) Flush(_ context.Context) error {
+func (g *GoCache) Flush(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	g.Client.Flush()
 	return nil
 }
 
-func (g *GoCache) Ping(_ context.Context) error {
-	return nil
+func (g *GoCache) Ping(ctx context.Context) error {
+	return ctx.Err()
 }
