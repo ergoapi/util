@@ -1,6 +1,9 @@
 // AGPL License
 // Copyright (c) 2021 ysicing <i@ysicing.me>
 
+// Package confirm 提供命令行确认提示。
+//
+// Deprecated: 请改用 Huh（charm.land/huh/v2）。项目地址 https://github.com/charmbracelet/huh
 package confirm
 
 import (
@@ -12,7 +15,12 @@ import (
 	"github.com/manifoldco/promptui"
 )
 
-// Confirm is send the prompt and get result
+// Confirm 显示提示并返回用户是否确认。
+//
+// Deprecated: 请改用 charm.land/huh/v2 的 huh.NewConfirm()。
+//
+//	var confirmed bool
+//	err := huh.NewConfirm().Title(prompt).Value(&confirmed).Run()
 func Confirm(prompt string) (bool, error) {
 	var yesRx = regexp.MustCompile("^(?:y(?:es)?)$")
 	var noRx = regexp.MustCompile("^(?:n(?:o)?)$")
