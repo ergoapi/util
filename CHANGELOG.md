@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **exmap** 减少 `Slice`、`Slice2String` 和 `MapString2String` 的内存分配，保留原有排序和转义规则。
 - **exhash** 减少 SHA-256、SHA-512 和 Base58 编解码的内存分配，尤其是解码包含大量前导 `1` 的数据时。
 - **exhash / expass** 使用标准库自动生成 AES-GCM 的 nonce，保留原有密文格式。`expass` 在派生密钥前拒绝长度不足的密文。
 
@@ -16,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **expass** `NewPwGen` 按 Unicode 码点抽取字符，`CheckPasswordStrength` 按字符数和 Unicode 类别评分，保留原有 ASCII 评分规则。
 
 ### Deprecated
+- **exmap** 弃用 `CopyMap`，推荐使用标准库的 `maps.Clone`。
 - **exhash** 弃用 `String`，推荐改用输出相同的 `GenSha256`。
 - **confirm** 弃用 `confirm` 包及 `confirm.Confirm`，推荐改用 [Huh](https://github.com/charmbracelet/huh) 的 `huh.NewConfirm()`，Go 导入路径为 `charm.land/huh/v2`。
 

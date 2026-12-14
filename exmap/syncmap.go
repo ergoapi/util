@@ -8,6 +8,7 @@ package exmap
 
 import "sync"
 
+// SyncMapLen 遍历统计条目数，时间复杂度为 O(n)。并发写入时结果不保证对应同一时刻。
 func SyncMapLen(m *sync.Map) int {
 	if m == nil {
 		return 0

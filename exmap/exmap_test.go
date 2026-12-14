@@ -7,7 +7,9 @@
 package exmap
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -144,6 +146,61 @@ func TestCheckLabel(t *testing.T) {
 	}
 }
 
+func TestLabelNilAndEmptyKey(t *testing.T) {
+	if CopyMap(nil) != nil || MergeLabels(nil, nil) != nil {
+		t.Fatal("copying nil or merging two nil maps should return nil")
+	}
+	if MergeLabels(nil, map[string]string{}) == nil || CloneAndRemoveLabel(nil, "key") == nil {
+		t.Fatal("expected writable empty maps")
+	}
+	if got := CloneAndAddLabel(nil, "key", "value"); got["key"] != "value" {
+		t.Fatalf("adding to nil map returned %v", got)
+	}
+	labels := map[string]string{"": "ignored"}
+	if !CheckLabel(nil, "") || GetLabelValue(labels, "") != "" || GetLabelValue(nil, "key") != "" {
+		t.Fatal("unexpected nil or empty key lookup")
+	}
+	CloneAndAddLabel(labels, "", "value")["added"] = "yes"
+	CloneAndRemoveLabel(labels, "")["removed"] = "no"
+	if labels["added"] != "yes" || labels["removed"] != "no" || labels[""] != "ignored" {
+		t.Fatal("empty keys should return the original map unchanged")
+	}
+}
+
+func TestLabelCopiesAndMerge(t *testing.T) {
+	labels := map[string]string{"env": "old"}
+	CopyMap(labels)["env"] = "copy"
+	added := CloneAndAddLabel(labels, "env", "new")
+	removed := CloneAndRemoveLabel(labels, "env")
+	if labels["env"] != "old" || added["env"] != "new" || len(removed) != 0 {
+		t.Fatalf("original = %v, added = %v, removed = %v", labels, added, removed)
+	}
+	updates := map[string]string{"env": "prod", "zone": "east"}
+	merged := MergeLabels(labels, updates)
+	if !maps.Equal(merged, updates) || !maps.Equal(labels, updates) {
+		t.Fatalf("expected updates in place, original = %v, merged = %v", labels, merged)
+	}
+}
+
+func TestMergeMapsNested(t *testing.T) {
+	left := map[string]any{"keep": 1, "replace": 2}
+	right := map[string]any{"replace": 3}
+	shared := map[string]any{"value": 4}
+	merged := MergeMaps(map[string]any{"nested": left}, map[string]any{"nested": right, "shared": shared})
+	nested := merged["nested"].(map[string]any)
+	if !maps.Equal(nested, map[string]any{"keep": 1, "replace": 3}) {
+		t.Fatalf("unexpected merged values: %v", nested)
+	}
+	nested["replace"] = 5
+	merged["shared"].(map[string]any)["value"] = 6
+	if left["replace"] != 2 || right["replace"] != 3 || shared["value"] != 6 {
+		t.Fatal("only recursively merged maps should be copied")
+	}
+	if MergeMaps(nil, nil) == nil {
+		t.Fatal("expected a writable result for nil inputs")
+	}
+}
+
 func TestMergeValues(t *testing.T) {
 	nestedMap := map[string]any{
 		"foo": "bar",
@@ -231,8 +288,24 @@ func TestStruct2Map(t *testing.T) {
 	if res := Struct2Map(nil); res != nil {
 		t.Errorf("expected nil for nil input, got %v", res)
 	}
+	if res := Struct2Map((*S)(nil)); res != nil {
+		t.Errorf("expected nil for typed nil pointer, got %v", res)
+	}
 	if res := Struct2Map(123); res != nil {
 		t.Errorf("expected nil for non-struct input, got %v", res)
+	}
+}
+
+func TestStruct2Json2MapNumbers(t *testing.T) {
+	input := struct {
+		ID int64 `json:"id"`
+	}{ID: 1<<53 + 1}
+	got, err := Struct2Json2Map(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["id"] != float64(input.ID) || Struct2Map(input)["ID"] != input.ID {
+		t.Fatalf("unexpected JSON or native number conversion: %v", got)
 	}
 }
 
@@ -243,6 +316,7 @@ func TestSlice2String(t *testing.T) {
 	}{
 		{[]string{"a", "b", "c"}, strings.Join([]string{strconv.Quote("a"), strconv.Quote("b"), strconv.Quote("c")}, ",")},
 		{[]string{"a\"b", "x,y", ""}, strings.Join([]string{strconv.Quote("a\"b"), strconv.Quote("x,y"), strconv.Quote("")}, ",")},
+		{[]string{"中文", "\n\t", "\xff"}, `"中文","\n\t","\xff"`},
 		{nil, ""},
 		{[]string{}, ""},
 	}
@@ -255,11 +329,17 @@ func TestSlice2String(t *testing.T) {
 }
 
 func TestMapString2StringOrder(t *testing.T) {
-	m := map[string]string{"b": "2", "a": "1", "c": "3"}
+	m := map[string]string{"b": "2", "a": "1", "a-": "3"}
 	got := MapString2String(m)
-	want := "a=1,b=2,c=3"
+	want := "a=1,a-=3,b=2"
 	if got != want {
 		t.Errorf("MapString2String order deterministic: got %q, want %q", got, want)
+	}
+	if pairs := Slice(m); !slices.Equal(pairs, []string{"a-=3", "a=1", "b=2"}) {
+		t.Errorf("Slice should sort complete key=value pairs, got %v", pairs)
+	}
+	if Slice(nil) != nil || Slice(map[string]string{}) != nil || MapString2String(nil) != "" {
+		t.Fatal("unexpected result for empty labels")
 	}
 }
 

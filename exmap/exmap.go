@@ -8,43 +8,34 @@ package exmap
 
 import (
 	"encoding/json"
-	"fmt"
+	"maps"
 	"reflect"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// Struct2Map ...
+// Struct2Map 按 Go 字段名浅拷贝结构体的导出字段，保留字段类型。
+// 支持结构体和一级结构体指针，其他输入返回 nil。
 func Struct2Map(obj any) map[string]any {
-	if obj == nil {
-		return nil
-	}
-	v := reflect.ValueOf(obj)
-	if v.Kind() == reflect.Ptr {
-		if v.IsNil() {
-			return nil
-		}
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Struct {
+	value := reflect.Indirect(reflect.ValueOf(obj))
+	if value.Kind() != reflect.Struct {
 		return nil
 	}
 
-	t := v.Type()
-	data := make(map[string]any, v.NumField())
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		// Skip unexported fields to avoid panics and respect visibility.
-		if f.PkgPath != "" {
-			continue
+	typ := value.Type()
+	data := make(map[string]any, typ.NumField())
+	for index := range typ.NumField() {
+		field := typ.Field(index)
+		if field.IsExported() {
+			data[field.Name] = value.Field(index).Interface()
 		}
-		data[f.Name] = v.Field(i).Interface()
 	}
 	return data
 }
 
-// Struct2Json2Map ...
+// Struct2Json2Map 按 JSON 编解码规则转换字段，遵循 json 标签。
+// 数字解码为 float64，大整数可能丢失精度。需要保留 Go 字段类型时可用 Struct2Map。
 func Struct2Json2Map(obj any) (result map[string]any, err error) {
 	jsonBytes, err := json.Marshal(obj)
 	if err != nil {
@@ -54,99 +45,90 @@ func Struct2Json2Map(obj any) (result map[string]any, err error) {
 	return
 }
 
-// Slice is a helper function that converts a map of environment
-// variables to a slice of string values in key=value format.
+// Slice 将环境变量按完整的 key=value 字符串排序，空输入返回 nil。
 func Slice(env map[string]string) []string {
-	var s []string
-	for k, v := range env {
-		s = append(s, k+"="+v)
+	if len(env) == 0 {
+		return nil
 	}
-	sort.Strings(s)
-	return s
+	pairs := make([]string, 0, len(env))
+	for key, value := range env {
+		pairs = append(pairs, key+"="+value)
+	}
+	slices.Sort(pairs)
+	return pairs
 }
 
-// Slice2String slice string to string
+// Slice2String 将各元素转为带双引号的 Go 字符串字面量，再用逗号连接。
 func Slice2String(data []string) string {
-	if len(data) == 0 {
-		return ""
+	size := 0
+	for _, value := range data {
+		size += len(value) + 3
 	}
-	parts := make([]string, len(data))
-	for i, s := range data {
-		parts[i] = strconv.Quote(s)
+	result := make([]byte, 0, size)
+	for index, value := range data {
+		if index > 0 {
+			result = append(result, ',')
+		}
+		result = strconv.AppendQuote(result, value)
 	}
-	return strings.Join(parts, ",")
+	return string(result)
 }
 
+// MapString2String 按键排序后，用逗号连接各个 key=value。
 func MapString2String(labels map[string]string) string {
-	if len(labels) == 0 {
-		return ""
-	}
 	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
+	size := 0
+	for key, value := range labels {
+		keys = append(keys, key)
+		size += len(key) + len(value) + 2
 	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%s", k, labels[k]))
+	slices.Sort(keys)
+
+	var result strings.Builder
+	result.Grow(size)
+	for index, key := range keys {
+		if index > 0 {
+			result.WriteByte(',')
+		}
+		result.WriteString(key)
+		result.WriteByte('=')
+		result.WriteString(labels[key])
 	}
-	return strings.Join(parts, ",")
+	return result.String()
 }
 
-// MergeLabels merge label
-// the new map will overwrite the old one.
-// e.g. new: {"foo": "newbar"} old: {"foo": "bar"} will return {"foo": "newbar"}
+// MergeLabels 将 updates 原地合并到 old，同名键以 updates 为准。
+// old 为 nil 时返回 updates 的副本。
 func MergeLabels(old map[string]string, updates map[string]string) map[string]string {
-	if updates == nil {
-		return old
-	}
-
 	if old == nil {
-		old = make(map[string]string)
+		return maps.Clone(updates)
 	}
-
-	for key, value := range updates {
-		old[key] = value
-	}
+	maps.Copy(old, updates)
 	return old
 }
 
-// CloneAndAddLabel clones the given map and returns a new map with the given key and value added.
-// Returns the given map, if labelKey is empty.
+// CloneAndAddLabel 在副本中添加或覆盖标签，键为空时直接返回原 map。
 func CloneAndAddLabel(labels map[string]string, labelKey, labelValue string) map[string]string {
 	if labelKey == "" {
-		// Don't need to add a label.
 		return labels
 	}
-	// Clone.
-	newLabels := map[string]string{}
-	for key, value := range labels {
-		newLabels[key] = value
-	}
-	newLabels[labelKey] = labelValue
-	return newLabels
+	return AddLabel(maps.Clone(labels), labelKey, labelValue)
 }
 
-// CloneAndRemoveLabel clones the given map and returns a new map with the given key removed.
-// Returns the given map, if labelKey is empty.
+// CloneAndRemoveLabel 在副本中删除标签，键为空时直接返回原 map。
 func CloneAndRemoveLabel(labels map[string]string, labelKey string) map[string]string {
 	if labelKey == "" {
-		// Don't need to remove a label.
 		return labels
 	}
-	// Clone.
-	newLabels := map[string]string{}
-	for key, value := range labels {
-		newLabels[key] = value
-	}
+	newLabels := make(map[string]string, len(labels))
+	maps.Copy(newLabels, labels)
 	delete(newLabels, labelKey)
 	return newLabels
 }
 
-// AddLabel returns a map with the given key and value added to the given map.
+// AddLabel 原地添加或覆盖标签，键为空时直接返回原 map。
 func AddLabel(labels map[string]string, labelKey, labelValue string) map[string]string {
 	if labelKey == "" {
-		// Don't need to add a label.
 		return labels
 	}
 	if labels == nil {
@@ -156,60 +138,42 @@ func AddLabel(labels map[string]string, labelKey, labelValue string) map[string]
 	return labels
 }
 
-// CheckLabel returns key exist stauts.
+// CheckLabel 判断标签是否存在，空键始终视为存在。
 func CheckLabel(labels map[string]string, labelKey string) bool {
 	if labelKey == "" {
-		// Treat empty label key as present.
 		return true
-	}
-	if labels == nil {
-		return false
 	}
 	_, ok := labels[labelKey]
 	return ok
 }
 
-// GetLabelValue returns key exist stauts.
+// GetLabelValue 返回标签值，键为空或不存在时返回空字符串。
 func GetLabelValue(labels map[string]string, labelKey string) string {
 	if labelKey == "" {
 		return ""
 	}
-	if labels == nil {
-		return ""
-	}
-	if v, ok := labels[labelKey]; ok {
-		return v
-	}
-	return ""
+	return labels[labelKey]
 }
 
-// CopyMap makes a shallow copy of a map.
+// CopyMap 返回 map 的浅拷贝，输入为 nil 时返回 nil。
+//
+// Deprecated: 请使用 maps.Clone。
 func CopyMap(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(m)
 }
 
+// MergeMaps 返回合并后的新 map，同名键以 b 为准。
+// 仅当同名值均为 map[string]any 时递归合并，其他引用类型的值仍与输入共享。
 func MergeMaps(a, b map[string]any) map[string]any {
 	out := make(map[string]any, len(a))
-	for k, v := range a {
-		out[k] = v
-	}
-	for k, bv := range b {
-		if mv, ok := bv.(map[string]any); ok {
-			if ov, ok := out[k]; ok {
-				if ovm, ok := ov.(map[string]any); ok {
-					out[k] = MergeMaps(ovm, mv)
-					continue
-				}
+	maps.Copy(out, a)
+	for key, value := range b {
+		if update, ok := value.(map[string]any); ok {
+			if original, ok := a[key].(map[string]any); ok {
+				value = MergeMaps(original, update)
 			}
 		}
-		out[k] = bv
+		out[key] = value
 	}
 	return out
 }
