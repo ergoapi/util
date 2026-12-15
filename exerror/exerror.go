@@ -25,6 +25,7 @@ func Bomb(format string, args ...any) {
 	panic(ErgoError{Message: fmt.Sprintf(format, args...)})
 }
 
+// Deprecated: 请显式检查错误或空字符串，需要触发 ErgoError 时使用 Bomb。
 func Dangerous(v any) {
 	if v == nil {
 		return
@@ -40,6 +41,7 @@ func Dangerous(v any) {
 	}
 }
 
+// Deprecated: 请显式判断 v != nil，需要触发 ErgoError 时使用 Bomb("%s", value)。
 func Boka(value string, v any) {
 	if v == nil {
 		return
@@ -47,7 +49,7 @@ func Boka(value string, v any) {
 	Bomb("%s", value)
 }
 
-// CheckAndExit check & exit
+// Deprecated: 请直接处理或返回错误。此函数在 err 非空时调用 panic(err)。
 func CheckAndExit(err error) {
 	if err != nil {
 		panic(err)

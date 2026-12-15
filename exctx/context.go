@@ -7,14 +7,12 @@
 package exctx
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"math/rand"
-	"net"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -24,9 +22,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var (
-	traceKey = contextKey("trace")
-)
+const traceKey = contextKey("trace")
+
+// IP 只作为进程标识的一部分，避免在每次请求和日志调用时遍历网卡。
+var traceIP = sync.OnceValue(func() uint32 {
+	ip, err := exnet.LocalIP()
+	if err != nil || ip.To4() == nil {
+		return 0
+	}
+	return binary.BigEndian.Uint32(ip.To4())
+})
 
 type contextKey string
 
@@ -57,54 +62,29 @@ func NewTrace() *TraceContext {
 
 func NewSpanID() string {
 	timestamp := uint32(time.Now().Unix())
-	ipToLong := binary.BigEndian.Uint32([]byte(exnet.LocalIPs()[0]))
-	b := bytes.Buffer{}
-	b.WriteString(fmt.Sprintf("%08x", ipToLong^timestamp))
-	b.WriteString(fmt.Sprintf("%08x", rand.Int31()))
-	return b.String()
+	return fmt.Sprintf("%08x%08x", traceIP()^timestamp, rand.Uint32())
 }
 
-func GetTraceID() (traceID string) {
-	return calcTraceID(exnet.LocalIPs()[0])
-}
-
-func calcTraceID(ip string) (traceID string) {
+func GetTraceID() string {
 	now := time.Now()
-	timestamp := uint32(now.Unix())
-	timeNano := now.UnixNano()
-	pid := os.Getpid()
-
-	b := bytes.Buffer{}
-	netIP := net.ParseIP(ip)
-	if netIP == nil {
-		b.WriteString("00000000")
-	} else {
-		b.WriteString(hex.EncodeToString(netIP.To4()))
-	}
-	b.WriteString(fmt.Sprintf("%08x", timestamp&0xffffffff))
-	b.WriteString(fmt.Sprintf("%04x", timeNano&0xffff))
-	b.WriteString(fmt.Sprintf("%04x", pid&0xffff))
-	b.WriteString(fmt.Sprintf("%06x", rand.Int31n(1<<24)))
-	b.WriteString("b0") // 末两位标记来源,b0为go
-
-	return b.String()
+	return fmt.Sprintf("%08x%08x%04x%04x%06xb0", traceIP(), uint32(now.Unix()),
+		now.UnixNano()&0xffff, os.Getpid()&0xffff, rand.Int31n(1<<24))
 }
 
 func GetTraceContext(ctx context.Context) *TraceContext {
 	if ginCtx, ok := ctx.(*gin.Context); ok {
-		traceIntraceContext, exists := ginCtx.Get(traceKey.String())
-		if !exists {
+		value, _ := ginCtx.Get(traceKey.String())
+		if trace, ok := value.(*TraceContext); ok && trace != nil {
+			return trace
+		}
+		if ginCtx.Request == nil {
 			return NewTrace()
 		}
-		traceContext, ok := traceIntraceContext.(*TraceContext)
-		if ok {
-			return traceContext
-		}
-		return NewTrace()
+		ctx = ginCtx.Request.Context()
 	}
 
 	traceContext, ok := ctx.Value(traceKey).(*TraceContext)
-	if ok {
+	if ok && traceContext != nil {
 		return traceContext
 	}
 	return NewTrace()

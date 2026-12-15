@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ergoapi/util/environ"
+	"github.com/ergoapi/util/exctx"
 	errors "github.com/ergoapi/util/exerror"
 	"github.com/ergoapi/util/exid"
 	"github.com/gin-gonic/gin"
@@ -63,6 +64,10 @@ func exTraceID() gin.HandlerFunc {
 		}
 		g.Header("X-Trace-Id", traceID)
 		g.Set("ex-trace-id", traceID)
+		trace := *exctx.GetTraceContext(g)
+		trace.TraceID = traceID
+		_ = exctx.SetGinTraceContext(g, &trace)
+		g.Request = g.Request.WithContext(exctx.SetTraceContext(g.Request.Context(), &trace))
 		// per-request logger，避免污染全局 logrus hook 列表
 		g.Set("ex-logger", logrus.WithFields(logrus.Fields{
 			"traceID": traceID,
@@ -99,8 +104,8 @@ func ExLog(skip ...string) gin.HandlerFunc {
 		bodysize := c.Writer.Size()
 		clientIP := c.ClientIP()
 		remoteIP := c.RemoteIP()
-		xffIP := c.Writer.Header().Get("X-Forwarded-For")
-		readIP := c.Writer.Header().Get("X-Real-Ip")
+		xffIP := c.GetHeader("X-Forwarded-For")
+		readIP := c.GetHeader("X-Real-Ip")
 		referer := c.Request.Referer()
 		logger := logrus.StandardLogger().WithContext(c.Request.Context())
 		if v, exists := c.Get("ex-logger"); exists {

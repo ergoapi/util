@@ -7,6 +7,7 @@
 package exgin
 
 import (
+	"math"
 	"strconv"
 
 	errors "github.com/ergoapi/util/exerror"
@@ -26,49 +27,41 @@ func GinsQueryStr(c *gin.Context, key string, defaultval ...string) string {
 	return defaultval[0]
 }
 
-// GinsQueryStrNull query string
+// Deprecated: 请使用 c.Query(key)。
 func GinsQueryStrNull(c *gin.Context, key string) string {
-	val := c.Query(key)
-	if val != "" {
-		return val
-	}
-	return ""
+	return c.Query(key)
 }
 
 // GinsQueryInt query int
 func GinsQueryInt(c *gin.Context, key string, defaultVal ...int) int {
-	strv := c.Query(key)
-	if strv != "" {
-		intv, err := strconv.Atoi(strv)
-		if err != nil {
-			errors.Bomb("cannot convert [%s] to int", strv)
+	raw := c.Query(key)
+	if raw == "" {
+		if len(defaultVal) == 0 {
+			errors.Bomb("query param[%s] is necessary", key)
 		}
-		return intv
+		return defaultVal[0]
 	}
-
-	if len(defaultVal) == 0 {
-		errors.Bomb("query param[%s] is necessary", key)
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		errors.Bomb("cannot convert [%s] to int", raw)
 	}
-
-	return defaultVal[0]
+	return value
 }
 
-// GinsQueryInt64 querry int64
+// GinsQueryInt64 query int64
 func GinsQueryInt64(c *gin.Context, key string, defaultVal ...int64) int64 {
-	strv := c.Query(key)
-	if strv != "" {
-		intv, err := strconv.ParseInt(strv, 10, 64)
-		if err != nil {
-			errors.Bomb("cannot convert [%s] to int64", strv)
+	raw := c.Query(key)
+	if raw == "" {
+		if len(defaultVal) == 0 {
+			errors.Bomb("query param[%s] is necessary", key)
 		}
-		return intv
+		return defaultVal[0]
 	}
-
-	if len(defaultVal) == 0 {
-		errors.Bomb("query param[%s] is necessary", key)
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		errors.Bomb("cannot convert [%s] to int64", raw)
 	}
-
-	return defaultVal[0]
+	return value
 }
 
 // GinsQueryBool query bool
@@ -118,11 +111,14 @@ func GinsOffset(c *gin.Context, limit int) int {
 	if limit <= 0 {
 		limit = 10
 	}
-	page := GinsQueryInt(c, "page", 1)
+	page := max(GinsQueryInt(c, "page", 1), 1)
+	if page-1 > math.MaxInt/limit {
+		errors.Bomb("page offset is too large")
+	}
 	return (page - 1) * limit
 }
 
-// GinsHeader header key
+// Deprecated: 请使用 c.GetHeader(headerkey)。
 func GinsHeader(c *gin.Context, headerkey string) string {
 	return c.GetHeader(headerkey)
 }

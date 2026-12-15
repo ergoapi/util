@@ -217,7 +217,7 @@ func TraceMiddleware() gin.HandlerFunc {
 			"span_id":  trace.SpanID,
 			"method":   c.Request.Method,
 			"path":     c.Request.URL.Path,
-			"ip":       exgin.RealIP(c),
+			"ip":       c.ClientIP(),
 		})
 		logger.Info("请求开始")
 

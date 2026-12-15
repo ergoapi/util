@@ -88,7 +88,12 @@ func (c *Config) GinSet(r *gin.Engine) {
 	}
 	if c.Pprof {
 		if c.PprofPath == "" {
-			c.PprofPath = fmt.Sprintf("/hostdebug/%v/entry", exnet.LocalIPs()[0])
+			ip, err := exnet.LocalIP()
+			if err != nil {
+				c.PprofPath = "/hostdebug/localhost/entry"
+			} else {
+				c.PprofPath = fmt.Sprintf("/hostdebug/%v/entry", ip)
+			}
 		}
 		pprof.Register(r, c.PprofPath)
 	}
@@ -108,12 +113,9 @@ func Init(c *Config) *gin.Engine {
 	return r
 }
 
+// Deprecated: 请使用 c.ClientIP()。
 func RealIP(c *gin.Context) string {
-	xff := c.Writer.Header().Get("X-Forwarded-For")
-	if xff == "" {
-		return c.ClientIP()
-	}
-	return xff
+	return c.ClientIP()
 }
 
 func Host(c *gin.Context) string {

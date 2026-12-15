@@ -49,7 +49,7 @@ func main() {
 	g.GET("/", func(ctx *gin.Context) {
 		nextid := exid.GenSnowflakeID()
 		exgin.SucessResponse(ctx, map[string]any{
-			"ip": exgin.RealIP(ctx),
+			"ip": ctx.ClientIP(),
 			"snowid": map[string]any{
 				"id":    nextid,
 				"parse": exid.ParseID(nextid),
