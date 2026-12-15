@@ -14,86 +14,68 @@ import (
 )
 
 type redisStoreType struct {
-	rate       int64
+	windowMS   int64
 	limit      uint
 	client     *redis.Client
 	panicOnErr bool
 	skip       func(c *gin.Context) bool
 }
 
+// 沿用 ts 和 hits 两个键，旧版 ts 为 Unix 秒。只有放行且计数的请求才能续期。
+var limitScript = redis.NewScript(`
+local clock = redis.call("TIME")
+local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+local window = tonumber(ARGV[1])
+local limit = tonumber(ARGV[2])
+local ts = tonumber(redis.call("GET", KEYS[1])) or now
+local hits = tonumber(redis.call("GET", KEYS[2]) or "0")
+if not hits or hits < 0 or hits ~= math.floor(hits) then
+    return redis.error_reply("invalid rate limit counter")
+end
+if ts < 100000000000 then
+    ts = ts * 1000
+end
+if ts + window <= now then
+    ts = now
+    hits = 0
+end
+if ARGV[3] == "1" then
+    return {hits, ts + window, 0}
+end
+if hits >= limit then
+    return {hits, ts + window, 1}
+end
+hits = hits + 1
+if window > 0 then
+    redis.call("SET", KEYS[1], now, "PX", window)
+    redis.call("SET", KEYS[2], hits, "PX", window)
+end
+return {hits, now + window, 0}
+`)
+
 func (s *redisStoreType) Limit(key string, c *gin.Context) Info {
-	ctx := c.Request.Context()
-	p := s.client.Pipeline()
-	cmds, _ := s.client.Pipelined(ctx, func(pipeliner redis.Pipeliner) error {
-		pipeliner.Get(ctx, key+"ts")
-		pipeliner.Get(ctx, key+"hits")
-		return nil
-	})
-	ts, err := cmds[0].(*redis.StringCmd).Int64()
+	skip := s.skip != nil && s.skip(c)
+	result, err := limitScript.Run(c.Request.Context(), s.client,
+		[]string{key + "ts", key + "hits"}, s.windowMS, s.limit, skip).Int64Slice()
 	if err != nil {
-		ts = time.Now().Unix()
-	}
-	hits, err := cmds[1].(*redis.StringCmd).Int64()
-	if err != nil {
-		hits = 0
-	}
-	if ts+s.rate <= time.Now().Unix() {
-		hits = 0
-		p.Set(ctx, key+"hits", hits, time.Duration(0))
-	}
-	if s.skip != nil && s.skip(c) {
-		return Info{
-			Limit:         s.limit,
-			RateLimited:   false,
-			ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - ts)) * time.Second.Nanoseconds())),
-			RemainingHits: s.limit - uint(hits),
-		}
-	}
-	if hits >= int64(s.limit) {
-		_, err = p.Exec(ctx)
-		if err != nil {
-			if s.panicOnErr {
-				panic(err)
-			} else {
-				return Info{
-					Limit:         s.limit,
-					RateLimited:   false,
-					ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - ts)) * time.Second.Nanoseconds())),
-					RemainingHits: 0,
-				}
-			}
-		}
-		return Info{
-			Limit:         s.limit,
-			RateLimited:   true,
-			ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - ts)) * time.Second.Nanoseconds())),
-			RemainingHits: 0,
-		}
-	}
-	ts = time.Now().Unix()
-	hits++
-	p.Incr(ctx, key+"hits")
-	p.Set(ctx, key+"ts", time.Now().Unix(), time.Duration(0))
-	p.Expire(ctx, key+"hits", time.Duration(int64(time.Second)*s.rate*2))
-	p.Expire(ctx, key+"ts", time.Duration(int64(time.Second)*s.rate*2))
-	_, err = p.Exec(ctx)
-	if err != nil {
-		if s.panicOnErr {
+		if s.panicOnErr && !skip {
 			panic(err)
-		} else {
-			return Info{
-				Limit:         s.limit,
-				RateLimited:   false,
-				ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - ts)) * time.Second.Nanoseconds())),
-				RemainingHits: s.limit - uint(hits),
-			}
+		}
+		remaining := s.limit
+		if !skip && remaining > 0 {
+			remaining--
+		}
+		return Info{
+			Limit:         s.limit,
+			ResetTime:     time.UnixMilli(time.Now().UnixMilli() + s.windowMS),
+			RemainingHits: remaining,
 		}
 	}
 	return Info{
 		Limit:         s.limit,
-		RateLimited:   false,
-		ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - ts)) * time.Second.Nanoseconds())),
-		RemainingHits: s.limit - uint(hits),
+		RateLimited:   result[2] == 1,
+		ResetTime:     time.UnixMilli(result[1]),
+		RemainingHits: s.limit - min(s.limit, uint(result[0])),
 	}
 }
 
@@ -110,9 +92,13 @@ type RedisOptions struct {
 }
 
 func RedisStore(options *RedisOptions) Store {
+	windowMS := options.Rate.Milliseconds()
+	if options.Rate%time.Millisecond > 0 {
+		windowMS++
+	}
 	return &redisStoreType{
 		client:     options.RedisClient,
-		rate:       int64(options.Rate.Seconds()),
+		windowMS:   windowMS,
 		limit:      options.Limit,
 		panicOnErr: options.PanicOnErr,
 		skip:       options.Skip,

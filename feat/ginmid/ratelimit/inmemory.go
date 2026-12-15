@@ -15,63 +15,50 @@ import (
 )
 
 type user struct {
-	ts     int64
+	reset  time.Time
 	tokens uint
 }
 
 type inMemoryStoreType struct {
-	rate   int64
+	rate   time.Duration
 	limit  uint
-	data   *sync.Map
-	mu     sync.Map // per-key mutex
+	data   sync.Map
 	skip   func(ctx *gin.Context) bool
 	cancel context.CancelFunc
 }
 
-func (s *inMemoryStoreType) getMutex(key string) *sync.Mutex {
-	mu, _ := s.mu.LoadOrStore(key, &sync.Mutex{})
-	return mu.(*sync.Mutex)
-}
-
 func (s *inMemoryStoreType) Limit(key string, c *gin.Context) Info {
-	mu := s.getMutex(key)
-	mu.Lock()
-	defer mu.Unlock()
+	skip := s.skip != nil && s.skip(c)
+	for {
+		previous, exists := s.data.Load(key)
+		now := time.Now()
+		state, _ := previous.(user)
+		if !now.Before(state.reset) {
+			state = user{reset: now.Add(s.rate), tokens: s.limit}
+		}
+		if skip || state.tokens == 0 {
+			return Info{
+				Limit:         s.limit,
+				RateLimited:   !skip,
+				ResetTime:     state.reset,
+				RemainingHits: state.tokens,
+			}
+		}
 
-	var u user
-	m, ok := s.data.Load(key)
-	if !ok {
-		u = user{time.Now().Unix(), s.limit}
-	} else {
-		u = m.(user)
-	}
-	if u.ts+s.rate <= time.Now().Unix() {
-		u.tokens = s.limit
-	}
-	if s.skip != nil && s.skip(c) {
+		state.tokens--
+		state.reset = now.Add(s.rate)
+		if exists {
+			if !s.data.CompareAndSwap(key, previous, state) {
+				continue
+			}
+		} else if _, loaded := s.data.LoadOrStore(key, state); loaded {
+			continue
+		}
 		return Info{
 			Limit:         s.limit,
-			RateLimited:   false,
-			ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - u.ts)) * time.Second.Nanoseconds())),
-			RemainingHits: u.tokens,
+			ResetTime:     state.reset,
+			RemainingHits: state.tokens,
 		}
-	}
-	if u.tokens <= 0 {
-		return Info{
-			Limit:         s.limit,
-			RateLimited:   true,
-			ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - u.ts)) * time.Second.Nanoseconds())),
-			RemainingHits: 0,
-		}
-	}
-	u.tokens--
-	u.ts = time.Now().Unix()
-	s.data.Store(key, u)
-	return Info{
-		Limit:         s.limit,
-		RateLimited:   false,
-		ResetTime:     time.Now().Add(time.Duration((s.rate - (time.Now().Unix() - u.ts)) * time.Second.Nanoseconds())),
-		RemainingHits: u.tokens,
 	}
 }
 
@@ -95,29 +82,27 @@ type InMemoryOptions struct {
 // Call Close() on the returned store when done to stop the background cleanup goroutine.
 func InMemoryStore(options *InMemoryOptions) *inMemoryStoreType {
 	ctx, cancel := context.WithCancel(context.Background())
-	data := &sync.Map{}
 	store := &inMemoryStoreType{
-		rate:   int64(options.Rate.Seconds()),
+		rate:   options.Rate,
 		limit:  options.Limit,
-		data:   data,
 		skip:   options.Skip,
 		cancel: cancel,
 	}
-	go clearInBackground(ctx, data, store.rate)
+	go clearInBackground(ctx, &store.data)
 	return store
 }
 
-func clearInBackground(ctx context.Context, data *sync.Map, rate int64) {
+func clearInBackground(ctx context.Context, data *sync.Map) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			data.Range(func(k, v any) bool {
-				if v.(user).ts+rate <= time.Now().Unix() {
-					data.Delete(k)
+		case now := <-ticker.C:
+			data.Range(func(key, value any) bool {
+				if !now.Before(value.(user).reset) {
+					data.CompareAndDelete(key, value)
 				}
 				return true
 			})

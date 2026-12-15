@@ -56,9 +56,9 @@ func RateLimiter(s Store, options *Options) gin.HandlerFunc {
 	if options.KeyFunc == nil {
 		options.KeyFunc = func(c *gin.Context, key ...string) string {
 			if len(key) > 0 {
-				return key[0] + realIP(c)
+				return key[0] + c.ClientIP()
 			}
-			return realIP(c)
+			return c.ClientIP()
 		}
 	}
 	return func(c *gin.Context) {
@@ -75,12 +75,4 @@ func RateLimiter(s Store, options *Options) gin.HandlerFunc {
 			c.Next()
 		}
 	}
-}
-
-func realIP(c *gin.Context) string {
-	xff := c.Writer.Header().Get("X-Forwarded-For")
-	if xff == "" {
-		return c.ClientIP()
-	}
-	return xff
 }
