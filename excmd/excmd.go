@@ -15,10 +15,16 @@ package excmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"net/url"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
 )
 
 // RunCmd is exec on os ,no return
@@ -44,32 +50,47 @@ func RunCmdRes(name string, arg ...string) (string, error) {
 	return b.String(), nil
 }
 
-func downloadCmd(url string) string {
-	ishttp := isURL(url)
-	var c = ""
-	if ishttp {
-		param := "--no-check-certificate"
-		c = fmt.Sprintf(" wget -c %s %s", param, url)
-	}
-	return c
-}
-
-func isURL(u string) bool {
-	if uu, err := url.Parse(u); err == nil && uu != nil && uu.Host != "" {
-		return true
-	}
-	return false
-}
-
-// DownloadFile 下载文件
+// DownloadFile 保留原有调用方式，需要处理失败时请使用 DownloadFileWithError。
 func DownloadFile(url string, location string) {
-	dwncmd := downloadCmd(url)
-	temp, _ := os.MkdirTemp("", "")
-	args := fmt.Sprintf("mkdir -p %s && cd %s && %s", temp, temp, dwncmd)
-	RunCmd("/bin/sh", "-c", args)
-	args = fmt.Sprintf("cp -a %s/* %s", temp, location)
-	RunCmd("/bin/sh", "-c", args)
-	_ = os.RemoveAll(temp)
+	_ = DownloadFileWithError(url, location)
+}
+
+// DownloadFileWithError 下载到指定文件或已有目录，完整写入后再替换目标文件。
+func DownloadFileWithError(url, location string) error {
+	client := http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download failed: %s", resp.Status)
+	}
+
+	if info, err := os.Stat(location); err == nil && info.IsDir() {
+		urlPath := resp.Request.URL.Path
+		name := path.Base(urlPath)
+		if urlPath == "" || strings.HasSuffix(urlPath, "/") {
+			name = "index.html"
+		}
+		if name == "." || !filepath.IsLocal(name) || filepath.Base(name) != name {
+			return fmt.Errorf("invalid download filename %q", name)
+		}
+		location = filepath.Join(location, name)
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
+	temp, err := os.CreateTemp(filepath.Dir(location), ".download-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	_, err = io.Copy(temp, resp.Body)
+	if err = errors.Join(err, temp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), location)
 }
 
 // CheckBin 检查二进制是否存在

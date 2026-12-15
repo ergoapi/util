@@ -13,8 +13,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
-
-	"github.com/cockroachdb/errors"
 )
 
 var (
@@ -39,7 +37,7 @@ func ExecWithStdio(command string, stdout bool, args ...string) (output string, 
 
 	fullCommand, err := exec.LookPath(command)
 	if err != nil {
-		return "", fmt.Errorf("%s cannot be found", command)
+		return "", fmt.Errorf("%s cannot be found: %w", command, err)
 	}
 
 	cmd := exec.Command(fullCommand, commandArgs...)
@@ -56,9 +54,8 @@ func ExecWithStdio(command string, stdout bool, args ...string) (output string, 
 	}
 
 	err = cmd.Run()
-	if err != nil {
-		// logrus.Debugf(fullCommand, " ", strings.Join(commandArgs, " "))
-		err = errors.New(stdErr.String())
+	if err != nil && stdErr.Len() > 0 {
+		err = fmt.Errorf("%s: %w", strings.TrimSpace(stdErr.String()), err)
 	}
 	output = strings.Trim(stdOut.String(), "\n")
 
