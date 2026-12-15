@@ -26,5 +26,5 @@ func GenUUID() string {
 // CheckUUID 检查uuid是否合法
 func CheckUUID(uid string) bool {
 	_, err := uuid.Parse(uid)
-	return err != nil
+	return err == nil
 }

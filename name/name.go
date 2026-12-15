@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"unicode/utf8"
 )
 
 // GuessPluralName returns the plural form of the word
@@ -21,33 +22,41 @@ func GuessPluralName(name string) string {
 	if strings.EqualFold(name, "Endpoints") {
 		return name
 	}
-	if suffix(name, "s") || suffix(name, "ch") || suffix(name, "x") || suffix(name, "sh") {
+	if strings.HasSuffix(name, "s") || strings.HasSuffix(name, "ch") ||
+		strings.HasSuffix(name, "x") || strings.HasSuffix(name, "sh") {
 		return name + "es"
 	}
-	if suffix(name, "f") || suffix(name, "fe") {
-		return name + "ves"
+	switch strings.ToLower(name) {
+	case "leaf", "wolf", "shelf", "half", "calf", "thief", "loaf", "elf", "self":
+		return name[:len(name)-1] + "ves"
+	case "knife", "life", "wife":
+		return name[:len(name)-2] + "ves"
 	}
-	if suffix(name, "y") && len(name) > 2 && !strings.ContainsAny(name[len(name)-2:len(name)-1], "[aeiou]") {
+	if strings.HasSuffix(name, "y") && len(name) > 2 && !strings.ContainsAny(name[len(name)-2:len(name)-1], "aeiou") {
 		return name[0:len(name)-1] + "ies"
 	}
 	return name + "s"
 }
 
-func suffix(str, end string) bool {
-	return strings.HasSuffix(str, end)
-}
-
-// Limit the length of a string to count characters. If the string's length is
-// greater or equal to count, it will be truncated and a hash will be appended
-// to the end.
-// Warning: runtime error for count <= 5: https://go.dev/play/p/UAbpZIOvIYo
+// Limit 按字节限制名称长度。达到上限时附加哈希，空间不足时仅保留哈希。
 func Limit(s string, count int) string {
+	if count <= 0 {
+		return ""
+	}
 	if len(s) < count {
 		return s
 	}
 	// 保留已有资源名称的五位后缀，避免升级后同一输入生成不同名称。
 	digest := md5.Sum([]byte(s))
-	return s[:count-6] + "-" + hex.EncodeToString(digest[:3])[:5]
+	hash := hex.EncodeToString(digest[:3])[:5]
+	if count <= len(hash) {
+		return hash[:count]
+	}
+	end := count - 6
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + "-" + hash
 }
 
 // SafeConcatName concatenates the given strings with a dash and returns a string
