@@ -7,16 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **excmd** 新增 `DownloadFileWithError`，支持检查下载、写入和替换文件时的错误。`DownloadFile` 保留原调用方式。
+
 ### Changed
+- **excmd / file** 下载和文件 MD5 计算改用 Go 标准库。HTTPS 下载校验证书，下载完整后再替换目标文件。
+- **exstr / environ** 合并切片去重和代理环境变量处理，去除空行判断中的重复正则编译。
+- **exctx / exgin** 进程内复用首次获取的本机 IPv4，无可用地址时使用零值。Gin 和请求上下文共享追踪信息。
+- **exkube** 回退到默认 kubeconfig 时不再改写调用方的配置。
+- **ratelimit** Redis 使用 Lua 原子计数，需要允许 `EVALSHA`、`EVAL` 和 `TIME`。新版本可读取旧秒级时间戳，写入毫秒时间戳，建议同一组限流键统一升级。
 - **exmap** 减少 `Slice`、`Slice2String` 和 `MapString2String` 的内存分配，保留原有排序和转义规则。
 - **exhash** 减少 SHA-256、SHA-512 和 Base58 编解码的内存分配，尤其是解码包含大量前导 `1` 的数据时。
 - **exhash / expass** 使用标准库自动生成 AES-GCM 的 nonce，保留原有密文格式。`expass` 在派生密钥前拒绝长度不足的密文。
 
 ### Fixed
+- **exid** `CheckUUID` 对合法 UUID 返回 `true`。升级时请检查调用方是否曾对结果取反。
+- **exnet / name / validation** 修复 IPv6 地址判断、缺失端口和单地址范围引发的异常、短名称截断、部分英文复数及手机和邮箱校验问题。
+- **exssh** `Fingerprint` 按实际公钥计算指纹，保留无分隔符的 MD5 十六进制格式。旧版指纹可能相同，需从原始公钥重新计算。
+- **file / ziputil** 修复长行被拆分、末行丢失、读取时创建文件和压缩包包含自身的问题，返回写入和关闭错误。
+- **ratelimit** 支持亚秒窗口，修复并发超额放行和内存键锁未回收的问题，保留每次计数成功后延长窗口的行为。
+- **exsink/bark / exkube** 防止通知沿用上次的内容，修复 Pod 文件复制失败后阻塞、取消后继续重试和错误输出混入文件的问题。
+- **exgin / log** 修复无效页码导致的负偏移、GORM 静默模式仍输出日志和共享日志文件重复关闭的问题，限制 Telegram 日志请求超时为 5 秒。
 - **expass** 修复 `GenerateSecurePassword` 在长度小于必选字符类别数时可能无限重试的问题。
 - **expass** `NewPwGen` 按 Unicode 码点抽取字符，`CheckPasswordStrength` 按字符数和 Unicode 类别评分，保留原有 ASCII 评分规则。
 
 ### Deprecated
+- **exjwt** 弃用整个包，保留现有实现。新代码请直接使用 `github.com/golang-jwt/jwt/v5`，由业务方管理密钥、声明和有效期。迁移时请保留 HS256 限制和 `username`、`uuid`、`sub` 字段。原解析逻辑允许 `nbf` 有 1 分钟时钟偏差，对已过期的 `exp` 仍会拒绝。
+- **cache** 弃用全局 `Instance`、四个 `Init*` 函数和包级 `Get`、`GetWithTTL`、`Set`、`Delete`、`Flush`、`Ping`。保留原有键和值格式时，直接调用 `NewGoCache`、`NewGoRedis`、`NewGoRedisCluster` 或 `NewRedigo` 返回的实例。需要键前缀和 JSON 编解码时可用 `cache.New[T](backend, prefix)`。
+- **exkube** 弃用 `Client` 上 87 个直接转发到 `Clientset` 或 `ExtensionClientset` 的方法，各方法注释列出了对应调用。客户端初始化、部署状态检查、Pod 命令执行和文件复制不受影响。
+- **ztime** 弃用昨天、今天、明天的日期、时间和时间戳函数，以及 `Minute`、`Hour`、`Day`、`Month` 系列的简单偏移函数。直接使用 Carbon 时请保留原时区（默认 `Asia/Shanghai`），月份偏移使用 `AddMonthsNoOverflow`。
+- **ptr / environ** 弃用 `IntPtr`、`Int32Ptr`、`Int64Ptr`、`StringPtr`、`BoolPtr` 和 `To`，Go 1.26 起可使用 `new(value)`，整型常量按需指定类型，如 `new(int32(1))`。环境变量写入和删除改用 `os.Setenv`、`os.Unsetenv`。
+- **exstr** 弃用三个 `*ArrayContains` 函数和 `StringsEqual`，改用 `slices.Contains`、`slices.Equal`。整数转字符串改用 `strconv`，`Str2Byte` 改用 `[]byte(s)`，`Bytes2Str` 需要共享底层内存时改用 `UnsafeString`，字符串使用期间禁止修改原切片。
+- **file / exnet / exgin** 弃用 `ReadAll`、`GetTempDir`、`Md5FromLocal` 和 `IsLocalHostAddrs`，分别改用 `os.ReadFile`、`os.TempDir`、`file.Md5file` 和 `exnet.Lists`。`GinsQueryStrNull`、`GinsHeader` 和 `RealIP` 分别改用 Gin 的 `Query`、`GetHeader` 和 `ClientIP`。
+- **exerror** 弃用 `Dangerous`、`Boka` 和 `CheckAndExit`，建议显式处理错误。`Bomb` 和 `ErgoError` 继续支持 Gin 错误恢复。
+- **exsink / color** 弃用 `exsink` 根包和 `color` 包。Bark 通知可直接使用 `exsink/bark`，终端样式由调用方选择。
 - **exmap** 弃用 `CopyMap`，推荐使用标准库的 `maps.Clone`。
 - **exhash** 弃用 `String`，推荐改用输出相同的 `GenSha256`。
 - **confirm** 弃用 `confirm` 包及 `confirm.Confirm`，推荐改用 [Huh](https://github.com/charmbracelet/huh) 的 `huh.NewConfirm()`，Go 导入路径为 `charm.land/huh/v2`。
