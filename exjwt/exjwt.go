@@ -4,7 +4,9 @@
 //
 // You may review the terms of licenses in the LICENSE file.
 
-// Package exjwt provides utilities.
+// Package exjwt 使用 HS256 签发和校验包含用户名与 UUID 的 JWT。
+//
+// Deprecated: 请直接使用 github.com/golang-jwt/jwt/v5，由业务方管理密钥、声明和令牌有效期。
 package exjwt
 
 import (
@@ -27,7 +29,9 @@ var (
 
 const envJWTSecret = "JWT_SECRET"
 
-// Claims represents the JWT claims used by this package.
+// Claims 包含用户名、UUID 和标准 JWT 声明。
+//
+// Deprecated: 请在业务侧嵌入 jwt.RegisteredClaims 并定义所需字段。
 type Claims struct {
 	Username string `json:"username"`
 	UUID     string `json:"uuid"`
@@ -42,7 +46,9 @@ func secretFromEnv() ([]byte, error) {
 	return []byte(s), nil
 }
 
-// Auth signs a JWT using secret from environment variable JWT_SECRET.
+// Auth 使用环境变量 JWT_SECRET 中的密钥签发令牌。
+//
+// Deprecated: 请在业务侧读取并校验密钥，使用 jwt.NewWithClaims 和 SignedString 签发令牌。
 func Auth(username string, uuid string) (t string, err error) {
 	key, err := secretFromEnv()
 	if err != nil {
@@ -51,8 +57,9 @@ func Auth(username string, uuid string) (t string, err error) {
 	return AuthWithSecret(username, uuid, key)
 }
 
-// AuthWithSecret signs a JWT using the provided secret.
-// TTL policy: admin/root -> 4h, others -> 7d.
+// AuthWithSecret 使用指定密钥签发令牌。admin 和 root 的有效期为 4 小时，其他用户为 7 天。
+//
+// Deprecated: 请使用 jwt.NewWithClaims 和 SignedString，并在业务侧设置有效期。
 func AuthWithSecret(username string, uuid string, key []byte) (t string, err error) {
 	if len(key) == 0 {
 		return "", ErrEmptySecret
@@ -84,6 +91,9 @@ func AuthWithSecret(username string, uuid string, key []byte) (t string, err err
 	return t, nil
 }
 
+// Parse 使用环境变量 JWT_SECRET 中的密钥校验令牌。
+//
+// Deprecated: 请使用 jwt.ParseWithClaims，并通过 jwt.WithValidMethods 限定签名算法。
 func Parse(ts string) (jwt.MapClaims, error) {
 	key, err := secretFromEnv()
 	if err != nil {
@@ -92,7 +102,9 @@ func Parse(ts string) (jwt.MapClaims, error) {
 	return ParseWithSecret(ts, key)
 }
 
-// ParseWithSecret parses and validates a token with the provided secret.
+// ParseWithSecret 使用指定密钥校验令牌，返回的时间字段为 int64 类型的 Unix 秒数。
+//
+// Deprecated: 请使用 jwt.ParseWithClaims。兼容现有令牌时请限定 HS256，并保留独立的过期检查。
 func ParseWithSecret(ts string, key []byte) (jwt.MapClaims, error) {
 	if len(key) == 0 {
 		return nil, ErrEmptySecret
