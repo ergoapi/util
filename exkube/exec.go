@@ -18,10 +18,6 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 )
 
-const (
-	defaultReadFromByteCmd = "tail -c+%d %s"
-)
-
 type ExecResult struct {
 	Stdout bytes.Buffer
 	Stderr bytes.Buffer
@@ -84,33 +80,40 @@ func (c *Client) execInPod(ctx context.Context, p ExecParameters) (*ExecResult, 
 	return result, err
 }
 
-// CopyFromPod is to copy srcFile in a given pod to local destFile with defaultMaxTries.
+// CopyFromPod appends the contents of fromFile to destFile, resuming interrupted reads.
 func (c *Client) CopyFromPod(ctx context.Context, namespace, pod, container, fromFile, destFile string, retryLimit int) error {
-	pipe := newPipe(&CopyOptions{
-		MaxTries: retryLimit,
-		ReadFunc: readFromPod(ctx, c, namespace, pod, container, fromFile),
-	})
-
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	outFile, err := os.OpenFile(destFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
-	defer outFile.Close()
 
-	if _, err = io.Copy(outFile, pipe); err != nil {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	err = copyTo(outFile, &CopyOptions{
+		MaxTries: retryLimit,
+		ReadFunc: readFromPod(ctx, c, namespace, pod, container, fromFile),
+	})
+	closeErr := outFile.Close()
+	if err != nil {
 		return err
 	}
-	return nil
+	return closeErr
 }
 
 func readFromPod(ctx context.Context, client *Client, namespace, pod, container, srcFile string) ReadFunc {
 	return func(offset uint64, writer io.Writer) error {
-		command := []string{"sh", "-c", fmt.Sprintf(defaultReadFromByteCmd, offset, srcFile)}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		command := []string{"tail", fmt.Sprintf("-c+%d", offset), "--", srcFile}
 		return client.execInPodWithWriters(ctx, nil, ExecParameters{
 			Namespace: namespace,
 			Pod:       pod,
 			Container: container,
 			Command:   command,
-		}, writer, writer)
+		}, writer, io.Discard)
 	}
 }

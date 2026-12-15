@@ -23,64 +23,33 @@ type ClientConfig struct {
 
 // New returns a kubernetes client.
 // It tries first with in-cluster config, if it fails it will try with out-of-cluster config.
-func New(cc *ClientConfig) (client kubernetes.Interface, err error) {
-	client, err = NewInCluster(cc)
+func New(cc *ClientConfig) (kubernetes.Interface, error) {
+	client, err := NewInCluster(cc)
 	if err == nil {
-		return
+		return client, nil
 	}
-	if len(cc.Kubeconfig) == 0 {
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			return client, err
-		}
-		cc.Kubeconfig = filepath.Join(dir, ".kube", "config")
-	}
-	client, err = NewFromConfig(cc)
-	if err != nil {
-		return
-	}
-
-	return
+	return newClientset(cc.fallbackConfig())
 }
 
 // NewFromConfig returns a new out-of-cluster kubernetes client.
-func NewFromConfig(cc *ClientConfig) (client kubernetes.Interface, err error) {
-	// use the current context in kubeconfig
-	config, err := clientcmd.BuildConfigFromFlags("", cc.Kubeconfig)
-	if err != nil {
-		return
-	}
-
-	cc.apply(config)
-
-	// create the clientset
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return
-	}
-	client = clientset
-	return
+func NewFromConfig(cc *ClientConfig) (kubernetes.Interface, error) {
+	return newClientset(newRestConfigFromConfig(cc))
 }
 
 // NewInCluster returns a new in-cluster kubernetes client.
-func NewInCluster(cc *ClientConfig) (client kubernetes.Interface, err error) {
-	// creates the in-cluster config
-	config, err := rest.InClusterConfig()
+func NewInCluster(cc *ClientConfig) (kubernetes.Interface, error) {
+	return newClientset(newRestConfigInCluster(cc))
+}
+
+func newClientset(config *rest.Config, err error) (kubernetes.Interface, error) {
 	if err != nil {
-		return
+		return nil, err
 	}
-
-	cc.apply(config)
-
-	// creates the clientset
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
-		return
+		return nil, err
 	}
-
-	client = clientset
-
-	return
+	return clientset, nil
 }
 
 // newRestConfigInCluster returns a new in-cluster kubernetes rest client.
@@ -105,23 +74,23 @@ func newRestConfigFromConfig(cc *ClientConfig) (config *rest.Config, err error) 
 	return
 }
 
-func NewRestConfig(cc *ClientConfig) (config *rest.Config, err error) {
-	config, err = newRestConfigInCluster(cc)
+func NewRestConfig(cc *ClientConfig) (*rest.Config, error) {
+	config, err := newRestConfigInCluster(cc)
 	if err == nil {
-		return
+		return config, nil
 	}
-	if len(cc.Kubeconfig) == 0 {
+	return cc.fallbackConfig()
+}
+
+func (cc ClientConfig) fallbackConfig() (*rest.Config, error) {
+	if cc.Kubeconfig == "" {
 		dir, err := os.UserHomeDir()
 		if err != nil {
-			return config, err
+			return nil, err
 		}
 		cc.Kubeconfig = filepath.Join(dir, ".kube", "config")
 	}
-	config, err = newRestConfigFromConfig(cc)
-	if err != nil {
-		return
-	}
-	return
+	return newRestConfigFromConfig(&cc)
 }
 
 func (cc *ClientConfig) apply(config *rest.Config) {

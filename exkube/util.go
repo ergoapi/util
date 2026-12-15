@@ -84,50 +84,47 @@ type CopyPipe struct {
 	retries   int
 }
 
-func newPipe(option *CopyOptions) *CopyPipe {
-	p := new(CopyPipe)
-	p.Options = option
-	p.startReadFrom(0)
-	return p
+func copyTo(dst io.Writer, options *CopyOptions) error {
+	pipe := &CopyPipe{Options: options}
+	pipe.startReadFrom(0)
+	_, err := io.Copy(dst, pipe)
+	// 重试会替换 Reader。关闭当前读端，让本地写入失败时阻塞的生产者退出。
+	_ = pipe.Reader.CloseWithError(err)
+	return err
 }
 
 func (t *CopyPipe) startReadFrom(offset uint64) {
-	t.Reader, t.Writer = io.Pipe()
+	reader, writer := io.Pipe()
+	t.Reader, t.Writer = reader, writer
+	read := t.Options.ReadFunc
 	go func() {
-		var err error
-		defer func() {
-			// close with error here to make sure any read operation with Pipe Reader will have return the same error
-			// otherwise, by default, EOF will be returned.
-			_ = t.Writer.CloseWithError(err)
-		}()
-		err = t.Options.ReadFunc(offset, t.Writer)
+		err := read(offset, writer)
+		_ = writer.CloseWithError(err)
 	}()
 }
 
 // Read function is to satisfy io.Reader interface.
 // This is simple implementation to support resuming copy in case of there is any temporary issue (e.g. networking)
 func (t *CopyPipe) Read(p []byte) (int, error) {
-	n, err := t.Reader.Read(p)
-	if err != nil {
-		// If EOF error happens, just bubble it up, no retry is required.
-		if errors.Is(err, io.EOF) {
+	for {
+		n, err := t.Reader.Read(p)
+		t.bytesRead += uint64(n)
+		if err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) ||
+			errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return n, err
 		}
 
-		// Check if the number of retries is already exhausted
 		if t.Options.MaxTries >= 0 && t.retries >= t.Options.MaxTries {
 			return n, fmt.Errorf("dropping out copy after %d retries: %w", t.retries, err)
 		}
 
-		// Perform retry
-		if t.bytesRead == 0 {
-			t.startReadFrom(t.bytesRead)
-		} else {
-			t.startReadFrom(t.bytesRead + 1)
+		_ = t.Reader.Close()
+		// tail -c+N 从第 N 个字节开始，首次读取仍沿用偏移 0。
+		offset := t.bytesRead
+		if offset > 0 {
+			offset++
 		}
 		t.retries++
-		return 0, nil
+		t.startReadFrom(offset)
 	}
-	t.bytesRead += uint64(n)
-	return n, err
 }
