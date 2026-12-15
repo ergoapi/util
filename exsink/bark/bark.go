@@ -9,6 +9,7 @@ package bark
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -62,23 +63,15 @@ func (b *Bark) api() string {
 	return fmt.Sprintf("%s/push", b.APIUrl)
 }
 
+// SendEvent 只在本次请求中覆盖默认值。并发发送期间调用方应保持配置不变。
 func (b *Bark) SendEvent(c Core) error {
-	if len(c.Title) > 0 {
-		b.Title = c.Title
-	}
-	if len(c.Body) > 0 {
-		b.Body = c.Body
-	}
-	if len(c.URL) > 0 {
-		b.URL = c.URL
-	}
-	if len(c.Group) > 0 {
-		b.Group = c.Group
-	}
-	if len(c.Copy) > 0 {
-		b.Copy = c.Copy
-	}
-	body, err := json.Marshal(b)
+	payload := *b
+	payload.Title = cmp.Or(c.Title, b.Title)
+	payload.Body = cmp.Or(c.Body, b.Body)
+	payload.URL = cmp.Or(c.URL, b.URL)
+	payload.Group = cmp.Or(c.Group, b.Group)
+	payload.Copy = cmp.Or(c.Copy, b.Copy)
+	body, err := json.Marshal(&payload)
 	if err != nil {
 		return err
 	}
