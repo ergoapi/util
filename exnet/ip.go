@@ -16,7 +16,7 @@ package exnet
 import (
 	"fmt"
 	"math/bits"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"regexp"
 	"strconv"
@@ -166,11 +166,12 @@ func (ar IPV4AddrRange) ContainsRange(ar2 IPV4AddrRange) bool {
 }
 
 func (ar IPV4AddrRange) Random() IPV4Addr {
-	return IPV4Addr(uint32(ar.start) + uint32(rand.Intn(int(uint32(ar.end)-uint32(ar.start)))))
+	size := uint64(ar.end) - uint64(ar.start) + 1
+	return ar.start + IPV4Addr(rand.Uint64N(size))
 }
 
 func (ar IPV4AddrRange) AddressCount() int {
-	return int(uint32(ar.end) - uint32(ar.start) + 1)
+	return int(uint64(ar.end) - uint64(ar.start) + 1)
 }
 
 func (ar IPV4AddrRange) String() string {
@@ -470,18 +471,15 @@ func MacUnpackHex(mac string) string {
 	return ""
 }
 
+var (
+	ipv4Pattern = regexp.MustCompile(ipv4Reg)
+	ipv6Pattern = regexp.MustCompile(ipv6Reg)
+)
+
 func IsIPv4(s string) bool {
-	ok, err := regexp.MatchString(ipv4Reg, s)
-	if err != nil {
-		return false
-	}
-	return ok
+	return ipv4Pattern.MatchString(s)
 }
 
 func IsIPv6(s string) bool {
-	ok, err := regexp.MatchString(ipv6Reg, s)
-	if err != nil {
-		return false
-	}
-	return ok
+	return ipv6Pattern.MatchString(s)
 }

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
 
@@ -43,20 +44,19 @@ func LocalIP() (net.IP, error) {
 	return nil, errors.New("cannot find local IP address")
 }
 
-// Lists 获取本机非loopback ip
+// Lists 获取已启用网卡的地址。
 func Lists() (*[]net.Addr, error) {
 	tables, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
 	var allAddrs []net.Addr
-	for i := 0; i < len(tables); i++ {
-		if (tables[i].Flags & net.FlagUp) == 0 {
+	for _, iface := range tables {
+		if iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		addrs, _ := tables[i].Addrs()
-		for j := 0; j < len(addrs); j++ {
-			allAddrs = append(allAddrs, addrs[j])
+		if addrs, err := iface.Addrs(); err == nil {
+			allAddrs = append(allAddrs, addrs...)
 		}
 	}
 	return &allAddrs, nil
@@ -102,25 +102,9 @@ func GetMacAddrs() (macAddrs []string) {
 	return
 }
 
+// Deprecated: 请使用 Lists。
 func IsLocalHostAddrs() (*[]net.Addr, error) {
-	netInterfaces, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	var allAddrs []net.Addr
-	for i := 0; i < len(netInterfaces); i++ {
-		if (netInterfaces[i].Flags & net.FlagUp) == 0 {
-			continue
-		}
-		addrs, err := netInterfaces[i].Addrs()
-		if err != nil {
-			continue
-		}
-		for j := 0; j < len(addrs); j++ {
-			allAddrs = append(allAddrs, addrs[j])
-		}
-	}
-	return &allAddrs, nil
+	return Lists()
 }
 
 // GetFreePort 获取空闲端口
@@ -145,43 +129,19 @@ func IsPrivateIP(str string) (bool, error) {
 
 // IsPrivateNetIP 私网ip
 func IsPrivateNetIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsLinkLocalMulticast() || ip.IsLinkLocalUnicast() {
-		return true
-	}
-	if ip4 := ip.To4(); ip4 != nil {
-		switch true {
-		case ip4[0] == 10:
-			return true
-		case ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31:
-			return true
-		case ip4[0] == 192 && ip4[1] == 168:
-			return true
-		default:
-			return false
-		}
-	}
-	return true
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalMulticast() || ip.IsLinkLocalUnicast()
 }
 
 // CheckHostPort if a port is available
 func CheckHostPort(host string, port int) (status bool, err error) {
-	// Concatenate a colon and the port
-	host = host + ":" + strconv.Itoa(port)
-
-	// Try to create a server with the port
-	server, err := net.Listen("tcp", host)
-
-	// if it fails then the port is likely taken
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	server, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return false, err
 	}
-
-	// close the server
-	_ = server.Close()
-
-	// we successfully used and closed the port
-	// so it's now available to be used again
-	return true, nil
+	return true, server.Close()
 }
 
 // Check if a port is available
@@ -191,19 +151,21 @@ func Check(port int) (status bool, err error) {
 
 // OutboundIPv2 获取出口IP
 func OutboundIPv2() (string, error) {
-	resp, err := http.Get("https://ip.ysicing.net")
+	client := http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get("https://ip.ysicing.net")
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-	body := resp.Body
-	txt, err := io.ReadAll(body)
-
+	if resp.StatusCode != http.StatusOK {
+		return "", errors.Errorf("outbound IP: %s", resp.Status)
+	}
+	txt, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	if err != nil {
 		return "", err
 	}
 
-	ip := string(txt)
+	ip := strings.TrimSpace(string(txt))
 
 	if !CheckIP(ip) {
 		return ip, errors.New(ip + ": not ipv4")
@@ -212,10 +174,17 @@ func OutboundIPv2() (string, error) {
 	return ip, nil
 }
 
+// GetAddrPort 拆分主机和端口。缺少端口或端口无效时返回 0。
 func GetAddrPort(addrPort string) (string, int) {
-	parts := strings.Split(addrPort, ":")
-	port, _ := strconv.Atoi(parts[1])
-	return parts[0], port
+	host, rawPort, err := net.SplitHostPort(addrPort)
+	if err != nil {
+		return addrPort, 0
+	}
+	port, err := strconv.ParseUint(rawPort, 10, 16)
+	if err != nil {
+		return host, 0
+	}
+	return host, int(port)
 }
 
 func IsLocalIP(ip string, addrs *[]net.Addr) bool {

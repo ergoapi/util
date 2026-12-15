@@ -27,6 +27,11 @@ func TestIsPrivateNetIP(t *testing.T) {
 		args args
 		want bool
 	}{
+		{"public v6", args{net.ParseIP("2606:4700:4700::1111")}, false},
+		{"private v6", args{net.ParseIP("fd00::1")}, true},
+		{"loopback", args{net.IPv6loopback}, true},
+		{"link local", args{net.ParseIP("169.254.1.1")}, true},
+		{"nil", args{nil}, false},
 		{
 			name: "1.1.1.1",
 			args: args{
@@ -48,6 +53,34 @@ func TestIsPrivateNetIP(t *testing.T) {
 				t.Errorf("IsPrivateNetIP() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRandomAddressRange(t *testing.T) {
+	if got := NewIPV4AddrRange(7, 7).Random(); got != 7 {
+		t.Fatalf("single address = %v", got)
+	}
+	full := NewIPV4AddrRange(0, ^IPV4Addr(0))
+	if !full.Contains(full.Random()) {
+		t.Fatal("invalid address from full range")
+	}
+}
+
+func TestGetAddrPort(t *testing.T) {
+	for _, test := range []struct {
+		input string
+		host  string
+		port  int
+	}{
+		{"localhost:80", "localhost", 80},
+		{"[::1]:8080", "::1", 8080},
+		{"localhost", "localhost", 0},
+		{"::1", "::1", 0},
+		{"host:65536", "host", 0},
+	} {
+		if host, port := GetAddrPort(test.input); host != test.host || port != test.port {
+			t.Errorf("GetAddrPort(%q) = %q, %d", test.input, host, port)
+		}
 	}
 }
 
