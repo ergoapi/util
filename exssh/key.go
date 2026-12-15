@@ -4,15 +4,15 @@
 package exssh
 
 import (
+	"bytes"
 	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"os"
-	"path"
+	"path/filepath"
 	"runtime"
 
 	"github.com/cockroachdb/errors"
@@ -34,7 +34,7 @@ type KeyPair struct {
 }
 
 // NewKeyPair generates a new SSH keypair
-// This will return a private & public key encoded as DER.
+// The private key uses PKCS#1 DER and the public key uses authorized_keys format.
 func NewKeyPair() (keyPair *KeyPair, err error) {
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -57,56 +57,40 @@ func NewKeyPair() (keyPair *KeyPair, err error) {
 
 // WriteToFile writes keypair to files.
 func (kp *KeyPair) WriteToFile(privateKeyPath string, publicKeyPath string) error {
-	files := []struct {
-		File  string
-		Type  string
-		Value []byte
-	}{
-		{
-			File:  privateKeyPath,
-			Value: pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Headers: nil, Bytes: kp.PrivateKey}),
-		},
-		{
-			File:  publicKeyPath,
-			Value: kp.PublicKey,
-		},
+	privateKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: kp.PrivateKey})
+	if err := writeKeyFile(privateKeyPath, privateKey); err != nil {
+		return err
 	}
+	return writeKeyFile(publicKeyPath, kp.PublicKey)
+}
 
-	for _, v := range files {
-		// ensure folder exist.
-		baseDir := path.Dir(v.File)
-		if _, err := os.Stat(baseDir); err != nil {
-			if os.IsNotExist(err) {
-				if err := os.MkdirAll(baseDir, 0700); err != nil {
-					return fmt.Errorf("fail to create default ssh dir: %s", err)
-				}
-			}
-		}
-		f, err := os.Create(v.File)
-		if err != nil {
-			return ErrUnableToWriteFile
-		}
-
-		if _, err := f.Write(v.Value); err != nil {
-			return ErrUnableToWriteFile
-		}
-		// windows does not support chmod
-		switch runtime.GOOS {
-		case "darwin", "freebsd", "linux", "openbsd":
-			if err := f.Chmod(0600); err != nil {
-				return err
-			}
-		}
+func writeKeyFile(name string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		return fmt.Errorf("fail to create default ssh dir: %w", err)
+	}
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return errors.Join(ErrUnableToWriteFile, err)
+	}
+	if runtime.GOOS != "windows" {
+		err = file.Chmod(0600)
+	}
+	if err == nil {
+		_, err = file.Write(data)
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return errors.Join(ErrUnableToWriteFile, err)
 	}
 	return nil
 }
 
-// Fingerprint calculates the fingerprint of the public key.
+// Fingerprint 返回无分隔符的 MD5 十六进制指纹，公钥无效时返回空串。
 func (kp *KeyPair) Fingerprint() string {
-	b, _ := base64.StdEncoding.DecodeString(string(kp.PublicKey))
-	h := md5.New()
-	_, _ = h.Write(b)
-	return fmt.Sprintf("%x", h.Sum(nil))
+	key, _, _, rest, err := gossh.ParseAuthorizedKey(kp.PublicKey)
+	if err != nil || len(bytes.TrimSpace(rest)) != 0 {
+		return ""
+	}
+	return fmt.Sprintf("%x", md5.Sum(key.Marshal()))
 }
 
 // GenerateSSHKey generates SSH keypair based on path of the private key

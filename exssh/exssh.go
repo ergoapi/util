@@ -98,10 +98,11 @@ func GetSSHConfigWithOptions(username, sshPrivateKeyString, passphrase, sshCert 
 			signer ssh.Signer
 			err    error
 		)
+		key := []byte(sshPrivateKeyString)
 		if passphrase != "" {
-			signer, err = parsePrivateKeyWithPassphrase(sshPrivateKeyString, passphrase)
+			signer, err = ssh.ParsePrivateKeyWithPassphrase(key, []byte(passphrase))
 		} else {
-			signer, err = parsePrivateKey(sshPrivateKeyString)
+			signer, err = ssh.ParsePrivateKey(key)
 		}
 		if err != nil {
 			return nil, err
@@ -127,12 +128,4 @@ func GetSSHConfigWithOptions(username, sshPrivateKeyString, passphrase, sshCert 
 	}
 
 	return result, nil
-}
-
-func parsePrivateKey(keyBuff string) (ssh.Signer, error) {
-	return ssh.ParsePrivateKey([]byte(keyBuff))
-}
-
-func parsePrivateKeyWithPassphrase(keyBuff, passphrase string) (ssh.Signer, error) {
-	return ssh.ParsePrivateKeyWithPassphrase([]byte(keyBuff), []byte(passphrase))
 }
