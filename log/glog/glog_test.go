@@ -51,6 +51,20 @@ func TestGLogger_LogMode(t *testing.T) {
 	}
 }
 
+func TestGLoggerSilent(t *testing.T) {
+	var buf strings.Builder
+	previous := logrus.StandardLogger().Out
+	logrus.SetOutput(&buf)
+	defer logrus.SetOutput(previous)
+	gl := &GLogger{LogLevel: logger.Silent}
+	gl.Info(t.Context(), "info")
+	gl.Warn(t.Context(), "warn")
+	gl.Error(t.Context(), "error")
+	if buf.Len() != 0 {
+		t.Errorf("silent logger wrote %q", buf.String())
+	}
+}
+
 func TestGLogger_Info_Warn_Error(t *testing.T) {
 	// 捕获日志输出
 	var buf strings.Builder

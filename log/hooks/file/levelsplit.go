@@ -268,22 +268,25 @@ func (h *LevelSplitHook) Levels() []logrus.Level {
 // Fire 处理日志事件
 func (h *LevelSplitHook) Fire(entry *logrus.Entry) error {
 	h.mu.RLock()
-	writer, exists := h.writers[entry.Level]
 	formatter := h.formatters[entry.Level]
 	h.mu.RUnlock()
 
-	if !exists || writer == nil {
+	if formatter == nil {
 		return nil
 	}
 
-	// 格式化日志
 	bytes, err := formatter.Format(entry)
 	if err != nil {
 		return err
 	}
 
-	// 写入文件（lumberjack 支持并发写入，这里不持有锁）
-	// 注意：写入与 Close() 之间可能存在短暂竞态，若在关闭后写入，Write 将返回错误，属预期行为
+	// 格式化期间可能已经关闭，写入和关闭必须互斥。
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	writer := h.writers[entry.Level]
+	if writer == nil {
+		return nil
+	}
 	_, err = writer.Write(bytes)
 	return err
 }
@@ -295,6 +298,10 @@ func (h *LevelSplitHook) Close() error {
 
 	var closeErrs []error
 	for level, writer := range h.writers {
+		// Panic 和 Fatal 共用 Error 的 writer。
+		if level < logrus.ErrorLevel {
+			continue
+		}
 		if closer, ok := writer.(io.Closer); ok {
 			if err := closer.Close(); err != nil {
 				closeErrs = append(closeErrs, fmt.Errorf("failed to close writer for level %s: %w", level, err))
@@ -303,8 +310,8 @@ func (h *LevelSplitHook) Close() error {
 	}
 
 	// 清理映射
-	h.writers = make(map[logrus.Level]io.Writer)
-	h.formatters = make(map[logrus.Level]logrus.Formatter)
+	clear(h.writers)
+	clear(h.formatters)
 
 	// 返回所有关闭错误（无错误时返回 nil）
 	return errors.Join(closeErrs...)

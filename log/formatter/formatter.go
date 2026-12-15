@@ -27,23 +27,23 @@ type FilteredTextFormatter struct {
 // Format 重写了logrus.TextFormatter的Format方法
 // 如果调用者信息来自库内（包含LibraryPathPrefixes中的任何路径），则将其设置为nil以隐藏
 func (f *FilteredTextFormatter) Format(entry *logrus.Entry) ([]byte, error) {
-	// 如果启用了调用者报告且有调用者信息
-	if entry.Caller != nil {
-		// 检查调用者文件路径是否包含任何指定的库路径前缀
-		for _, prefix := range f.LibraryPathPrefixes {
-			if strings.Contains(entry.Caller.File, prefix) {
-				// 克隆 entry，避免修改原始 entry 影响其他 Hook/Formatter
-				cloned := *entry
-				// 深拷贝 Data map，防止并发修改
-				cloned.Data = maps.Clone(entry.Data)
-				cloned.Caller = nil
-				return f.TextFormatter.Format(&cloned)
-			}
+	return f.TextFormatter.Format(filterCaller(entry, f.LibraryPathPrefixes))
+}
+
+func filterCaller(entry *logrus.Entry, prefixes []string) *logrus.Entry {
+	if entry.Caller == nil {
+		return entry
+	}
+	for _, prefix := range prefixes {
+		if strings.Contains(entry.Caller.File, prefix) {
+			// 其他 Hook 仍需读取原始调用者和日志字段。
+			cloned := *entry
+			cloned.Data = maps.Clone(entry.Data)
+			cloned.Caller = nil
+			return &cloned
 		}
 	}
-
-	// 调用原始的Format方法
-	return f.TextFormatter.Format(entry)
+	return entry
 }
 
 // FilteredJSONFormatter 是一个自定义的logrus.JSONFormatter，它可以过滤调用堆栈
@@ -57,23 +57,7 @@ type FilteredJSONFormatter struct {
 // Format 重写了logrus.JSONFormatter的Format方法
 // 如果调用者信息来自库内（包含LibraryPathPrefixes中的任何路径），则将其设置为nil以隐藏
 func (f *FilteredJSONFormatter) Format(entry *logrus.Entry) ([]byte, error) {
-	// 如果启用了调用者报告且有调用者信息
-	if entry.Caller != nil {
-		// 检查调用者文件路径是否包含任何指定的库路径前缀
-		for _, prefix := range f.LibraryPathPrefixes {
-			if strings.Contains(entry.Caller.File, prefix) {
-				// 克隆 entry，避免副作用
-				cloned := *entry
-				// 深拷贝 Data map，防止并发修改
-				cloned.Data = maps.Clone(entry.Data)
-				cloned.Caller = nil
-				return f.JSONFormatter.Format(&cloned)
-			}
-		}
-	}
-
-	// 调用原始的Format方法
-	return f.JSONFormatter.Format(entry)
+	return f.JSONFormatter.Format(filterCaller(entry, f.LibraryPathPrefixes))
 }
 
 // NewFilteredTextFormatter 创建一个新的FilteredTextFormatter实例

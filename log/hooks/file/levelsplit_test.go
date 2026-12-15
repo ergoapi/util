@@ -17,6 +17,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type countedWriter struct {
+	io.Writer
+	closes int
+}
+
+func (writer *countedWriter) Close() error {
+	writer.closes++
+	return nil
+}
+
+func TestCloseSharedWriter(t *testing.T) {
+	writer := &countedWriter{Writer: io.Discard}
+	hook := &LevelSplitHook{writers: map[logrus.Level]io.Writer{
+		logrus.ErrorLevel: writer,
+		logrus.FatalLevel: writer,
+		logrus.PanicLevel: writer,
+	}}
+	require.NoError(t, hook.Close())
+	require.NoError(t, hook.Close())
+	require.Equal(t, 1, writer.closes)
+}
+
 func TestNewLevelSplitHook(t *testing.T) {
 	tempDir := t.TempDir()
 

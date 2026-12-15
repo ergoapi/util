@@ -8,6 +8,7 @@ package tg
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -28,9 +29,12 @@ type TGConfig struct {
 }
 
 func NewTGHook(cfg TGConfig) (*TGHook, error) {
+	if cfg.Level > logrus.TraceLevel {
+		return nil, fmt.Errorf("invalid log level %d", cfg.Level)
+	}
 	tbcfg := tb.Settings{
 		Token:  cfg.Token,
-		Poller: &tb.LongPoller{Timeout: 10 * time.Second},
+		Client: &http.Client{Timeout: 5 * time.Second},
 	}
 	if len(cfg.API) > 0 && strings.HasPrefix(cfg.API, "http") {
 		tbcfg.URL = cfg.API
@@ -57,6 +61,9 @@ func (hook *TGHook) Fire(entry *logrus.Entry) error {
 }
 
 func (hook *TGHook) Levels() []logrus.Level {
+	if hook.Config.Level > logrus.TraceLevel {
+		return nil
+	}
 	return logrus.AllLevels[:hook.Config.Level+1]
 }
 

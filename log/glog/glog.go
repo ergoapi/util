@@ -90,19 +90,26 @@ func (mgl *GLogger) logWithLevel(ctx context.Context, level logrus.Level, messag
 }
 
 func (mgl *GLogger) Info(ctx context.Context, message string, values ...any) {
-	mgl.logWithLevel(ctx, logrus.InfoLevel, message, values...)
+	if mgl.LogLevel >= logger.Info {
+		mgl.logWithLevel(ctx, logrus.InfoLevel, message, values...)
+	}
 }
 
 func (mgl *GLogger) Warn(ctx context.Context, message string, values ...any) {
-	mgl.logWithLevel(ctx, logrus.WarnLevel, message, values...)
+	if mgl.LogLevel >= logger.Warn {
+		mgl.logWithLevel(ctx, logrus.WarnLevel, message, values...)
+	}
 }
 
 func (mgl *GLogger) Error(ctx context.Context, message string, values ...any) {
-	mgl.logWithLevel(ctx, logrus.ErrorLevel, message, values...)
+	if mgl.LogLevel >= logger.Error {
+		mgl.logWithLevel(ctx, logrus.ErrorLevel, message, values...)
+	}
 }
 
 // createTraceFields 创建通用的 trace 字段
-func createTraceFields(trace *exctx.TraceContext, begin time.Time, elapsed time.Duration, sql string, rows int64) logrus.Fields {
+func createTraceFields(ctx context.Context, begin time.Time, elapsed time.Duration, sql string, rows int64) logrus.Fields {
+	trace := exctx.GetTraceContext(ctx)
 	fields := logrus.Fields{
 		"traceID":         trace.TraceID,
 		"SpanID":          trace.SpanID,
@@ -129,14 +136,13 @@ func (mgl *GLogger) Trace(ctx context.Context, begin time.Time, fc func() (strin
 		return
 	}
 
-	trace := exctx.GetTraceContext(ctx)
 	elapsed := time.Since(begin)
 
 	// 根据不同情况记录日志
 	switch {
 	case err != nil && mgl.LogLevel >= logger.Error:
 		sql, rows := fc()
-		fields := createTraceFields(trace, begin, elapsed, sql, rows)
+		fields := createTraceFields(ctx, begin, elapsed, sql, rows)
 
 		// ErrRecordNotFound 或未影响行数时用 Warn，否则用 Error
 		if errors.Is(err, gorm.ErrRecordNotFound) || rows == -1 || rows == 0 {
@@ -147,13 +153,13 @@ func (mgl *GLogger) Trace(ctx context.Context, begin time.Time, fc func() (strin
 
 	case mgl.SlowThreshold != 0 && elapsed > mgl.SlowThreshold && mgl.LogLevel >= logger.Warn:
 		sql, rows := fc()
-		fields := createTraceFields(trace, begin, elapsed, sql, rows)
+		fields := createTraceFields(ctx, begin, elapsed, sql, rows)
 		fields["slowlog"] = fmt.Sprintf("SLOW SQL >= %v", mgl.SlowThreshold)
 		logrus.WithFields(fields).Warn("slow query executed")
 
 	case mgl.LogLevel >= logger.Info:
 		sql, rows := fc()
-		fields := createTraceFields(trace, begin, elapsed, sql, rows)
+		fields := createTraceFields(ctx, begin, elapsed, sql, rows)
 		// 正常执行的SQL，msg字段留空
 		logrus.WithFields(fields).Info("")
 	}
