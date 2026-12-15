@@ -7,6 +7,7 @@
 package ziputil
 
 import (
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,8 +52,15 @@ func TestMakeZip(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 测试压缩不存在的文件
-	err = MakeZip("/non/existent/path", "test.zip")
+	err = MakeZip(filepath.Join(tempDir, "missing"), zipFile)
 	assert.Error(t, err)
+
+	require.NoError(t, MakeZip(tempDir, zipFile))
+	archive, err := zip.OpenReader(zipFile)
+	require.NoError(t, err)
+	defer archive.Close()
+	require.Len(t, archive.File, 1)
+	assert.Equal(t, testFile, archive.File[0].Name)
 }
 
 func TestCompressDir(t *testing.T) {
@@ -97,6 +105,7 @@ func TestCompressDir(t *testing.T) {
 	files, err := Unzip(zipFile, extractDir)
 	assert.NoError(t, err)
 	assert.NotEmpty(t, files)
+	assert.NoFileExists(t, filepath.Join(extractDir, "test.zip"))
 
 	// 验证解压后的文件内容
 	for path, expectedContent := range testFiles {
@@ -342,40 +351,49 @@ func TestCompressSpecialChars(t *testing.T) {
 
 // TestCompressErrorCases 测试错误场景
 func TestCompressErrorCases(t *testing.T) {
+	tempDir := t.TempDir()
+	zipFile := filepath.Join(tempDir, "test.zip")
+	missing := filepath.Join(tempDir, "missing")
+
 	// 测试源目录不存在
-	err := CompressDir("/non/existent/path", "test.zip")
+	err := CompressDir(missing, zipFile)
 	assert.Error(t, err)
 
 	// 测试源文件不存在
-	err = CompressFile("/non/existent/file", "test.zip")
+	err = CompressFile(missing, zipFile)
 	assert.Error(t, err)
-
-	// 测试压缩目录到文件失败
-	tempDir, err := os.MkdirTemp("", "ziputil-test-*")
-	assert.NoError(t, err)
-	defer os.RemoveAll(tempDir)
 
 	// 尝试压缩目录作为文件
-	err = CompressFile(tempDir, "test.zip")
-	assert.Error(t, err)
+	err = CompressFile(tempDir, zipFile)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is a directory")
 
-	// 创建一个只读目录
-	readOnlyDir := filepath.Join(tempDir, "readonly")
-	err = os.MkdirAll(readOnlyDir, 0444)
-	assert.NoError(t, err)
-
-	// 尝试在只读目录中创建zip文件
-	err = CompressDir(tempDir, filepath.Join(readOnlyDir, "test.zip"))
-	assert.Error(t, err)
+	source := filepath.Join(tempDir, "source")
+	createTestFile(t, source, "original")
+	require.Error(t, CompressDir(tempDir, filepath.Join(source, "test.zip")))
+	require.Error(t, CompressFile(source, source))
+	require.Error(t, ZipFiles(source, []string{source}))
+	require.Error(t, ZipFiles(source, []string{missing, source}))
+	assertFileContent(t, source, "original")
 
 	// 测试解压不存在的zip文件
-	_, err = Unzip("/non/existent.zip", tempDir)
+	_, err = Unzip(missing, tempDir)
 	assert.Error(t, err)
 
 	// 测试ZipFiles错误处理
-	err = ZipFiles("test.zip", []string{"/non/existent/file"})
+	err = ZipFiles(zipFile, []string{missing})
 	assert.Error(t, err)
+}
+
+func TestArchiveCloseWriteError(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "readonly")
+	createTestFile(t, name, "")
+	output, err := os.Open(name)
+	require.NoError(t, err)
+	archive := archiveWriter{Writer: zip.NewWriter(output), output: output}
+	require.Error(t, archive.Close())
+	_, err = output.Stat()
+	require.ErrorIs(t, err, os.ErrClosed)
 }
 
 // TestChownR 测试ChownR函数

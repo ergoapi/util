@@ -18,7 +18,6 @@ package ziputil
 
 import (
 	"archive/zip"
-	"bufio"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,9 +25,6 @@ import (
 
 	"github.com/cockroachdb/errors"
 )
-
-// 缓冲区大小
-const bufferSize = 32 * 1024 // 32KB
 
 // symlinkHandler 处理软链接的辅助结构
 type symlinkHandler struct {
@@ -65,7 +61,8 @@ func (h *symlinkHandler) markProcessed(path string) {
 
 // MakeZip 压缩目录或文件到zip归档
 func MakeZip(inputPath, outputFile string) error {
-	if _, err := os.Stat(inputPath); os.IsNotExist(err) {
+	input, err := os.Stat(inputPath)
+	if err != nil {
 		return errors.Wrap(err, "input path does not exist")
 	}
 
@@ -74,6 +71,9 @@ func MakeZip(inputPath, outputFile string) error {
 		return errors.Wrap(err, "unable to list files")
 	}
 
+	if input.IsDir() {
+		return zipFiles(outputFile, files)
+	}
 	return ZipFiles(outputFile, files)
 }
 
@@ -221,119 +221,92 @@ func extractFileContent(f *zip.File, fpath string) error {
 	if err != nil {
 		return errors.Wrap(err, "failed to create output file")
 	}
-	defer outFile.Close()
-
-	// 使用缓冲写入器提高性能
-	writer := bufio.NewWriterSize(outFile, bufferSize)
-
-	// 复制内容
-	if _, err := io.Copy(writer, rc); err != nil {
+	_, err = io.Copy(outFile, rc)
+	if err = errors.Join(err, outFile.Close()); err != nil {
 		return errors.Wrap(err, "failed to write file content")
-	}
-
-	// 刷新缓冲区
-	if err := writer.Flush(); err != nil {
-		return errors.Wrap(err, "failed to flush buffer")
 	}
 
 	// 设置文件权限
 	return setFilePermissions(fpath, f.FileInfo())
 }
 
-// ZipFiles 压缩多个文件到zip归档
-func ZipFiles(filename string, files []string) error {
-	newZipFile, err := os.Create(filename)
-	if err != nil {
-		return errors.Wrap(err, "failed to create zip file")
-	}
-	defer newZipFile.Close()
-
-	// 使用缓冲写入器
-	bufferedWriter := bufio.NewWriterSize(newZipFile, bufferSize)
-	defer bufferedWriter.Flush()
-
-	zipWriter := zip.NewWriter(bufferedWriter)
-	defer zipWriter.Close()
-
-	// 添加文件到zip
-	for _, file := range files {
-		if err = addFileToZip(zipWriter, file); err != nil {
-			return err
-		}
-	}
-
-	return nil
+type archiveWriter struct {
+	*zip.Writer
+	output *os.File
+	info   os.FileInfo
 }
 
-// addFileToZip 添加单个文件到zip
-func addFileToZip(zipWriter *zip.Writer, filename string) error {
-	// 获取文件信息
+func createArchive(filename string) (*archiveWriter, error) {
+	output, err := os.Create(filename)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create zip file")
+	}
+	info, err := output.Stat()
+	if err != nil {
+		return nil, errors.Join(err, output.Close())
+	}
+	return &archiveWriter{Writer: zip.NewWriter(output), output: output, info: info}, nil
+}
+
+func (archive *archiveWriter) Close() error {
+	return errors.Join(archive.Writer.Close(), archive.output.Close())
+}
+
+// ZipFiles 压缩多个文件到zip归档
+func ZipFiles(filename string, files []string) error {
+	if output, err := os.Stat(filename); err == nil {
+		for _, name := range files {
+			if sameFile(output, name) {
+				return errors.New("zip output is the source file")
+			}
+		}
+	}
+	return zipFiles(filename, files)
+}
+
+func zipFiles(filename string, files []string) error {
+	archive, err := createArchive(filename)
+	if err != nil {
+		return err
+	}
+	for _, name := range files {
+		if err = archive.addFile(name); err != nil {
+			break
+		}
+	}
+	return errors.Join(err, archive.Close())
+}
+
+func sameFile(info os.FileInfo, path string) bool {
+	other, err := os.Stat(path)
+	return err == nil && os.SameFile(info, other)
+}
+
+func (archive *archiveWriter) addFile(filename string) error {
 	info, err := os.Lstat(filename)
 	if err != nil {
 		return errors.Wrapf(err, "failed to stat file: %s", filename)
 	}
-
-	// 处理软链接
 	if info.Mode()&os.ModeSymlink != 0 {
-		return addSymlinkToZip(zipWriter, filename, info)
+		info, err = os.Stat(filename)
+		if err != nil || info.IsDir() {
+			return nil
+		}
 	}
-
-	// 处理普通文件
-	return addRegularFileToZip(zipWriter, filename, info)
+	return archive.writeFile(filename, filename, info)
 }
 
-// addSymlinkToZip 添加软链接到zip
-func addSymlinkToZip(zipWriter *zip.Writer, filename string, _ os.FileInfo) error {
-	// 解析软链接
-	realPath, err := filepath.EvalSymlinks(filename)
-	if err != nil {
-		// 软链接目标不存在，跳过
+func (archive *archiveWriter) writeFile(sourcePath, name string, info os.FileInfo) error {
+	if os.SameFile(info, archive.info) {
 		return nil
 	}
-
-	// 获取真实文件信息
-	realInfo, err := os.Stat(realPath)
-	if err != nil {
-		// 无法访问目标，跳过
-		return nil
-	}
-
-	// 如果指向目录，跳过
-	if realInfo.IsDir() {
-		return nil
-	}
-
-	// 创建文件头，使用原始文件名
-	header, err := zip.FileInfoHeader(realInfo)
-	if err != nil {
-		return errors.Wrapf(err, "failed to create zip header for: %s", filename)
-	}
-
-	header.Name = filename
-	header.Method = zip.Deflate
-
-	// 写入文件内容（从真实文件读取）
-	return writeFileToZip(zipWriter, header, realPath)
-}
-
-// addRegularFileToZip 添加常规文件到zip
-func addRegularFileToZip(zipWriter *zip.Writer, filename string, info os.FileInfo) error {
-	// 创建文件头
 	header, err := zip.FileInfoHeader(info)
 	if err != nil {
-		return errors.Wrapf(err, "failed to create zip header for: %s", filename)
+		return errors.Wrapf(err, "failed to create zip header for: %s", sourcePath)
 	}
-
-	header.Name = filename
+	header.Name = name
 	header.Method = zip.Deflate
-
-	// 写入文件内容
-	return writeFileToZip(zipWriter, header, filename)
-}
-
-// writeFileToZip 写入文件内容到zip
-func writeFileToZip(zipWriter *zip.Writer, header *zip.FileHeader, sourcePath string) error {
-	writer, err := zipWriter.CreateHeader(header)
+	writer, err := archive.CreateHeader(header)
 	if err != nil {
 		return errors.Wrapf(err, "failed to create zip entry for: %s", header.Name)
 	}
@@ -345,11 +318,7 @@ func writeFileToZip(zipWriter *zip.Writer, header *zip.FileHeader, sourcePath st
 	}
 	defer file.Close()
 
-	// 使用缓冲读取器
-	reader := bufio.NewReaderSize(file, bufferSize)
-
-	// 复制内容
-	_, err = io.Copy(writer, reader)
+	_, err = io.Copy(writer, file)
 	if err != nil {
 		return errors.Wrapf(err, "failed to write file to zip: %s", sourcePath)
 	}
@@ -368,20 +337,6 @@ func CompressDir(src, dst string, excludePaths ...string) error {
 		return errors.Newf("%s is not a directory", src)
 	}
 
-	// 创建目标文件
-	zipFile, err := os.Create(dst)
-	if err != nil {
-		return errors.Wrapf(err, "failed to create zip file: %s", dst)
-	}
-	defer zipFile.Close()
-
-	// 使用缓冲写入器
-	bufferedWriter := bufio.NewWriterSize(zipFile, bufferSize)
-	defer bufferedWriter.Flush()
-
-	zipWriter := zip.NewWriter(bufferedWriter)
-	defer zipWriter.Close()
-
 	// 获取源路径的绝对路径
 	srcPath, err := filepath.Abs(filepath.Clean(src))
 	if err != nil {
@@ -397,9 +352,13 @@ func CompressDir(src, dst string, excludePaths ...string) error {
 
 	// 创建软链接处理器
 	handler := newSymlinkHandler(srcPath)
+	archive, err := createArchive(dst)
+	if err != nil {
+		return err
+	}
 
 	// 遍历目录
-	return filepath.Walk(srcPath, func(path string, info os.FileInfo, err error) error {
+	err = filepath.Walk(srcPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -424,43 +383,36 @@ func CompressDir(src, dst string, excludePaths ...string) error {
 		}
 
 		// 处理文件或目录
-		return compressEntry(zipWriter, path, relPath, info, handler)
+		return compressEntry(archive, path, relPath, info, handler)
 	})
+	return errors.Join(err, archive.Close())
 }
 
 // compressEntry 压缩单个条目
-func compressEntry(zipWriter *zip.Writer, path, relPath string, info os.FileInfo, handler *symlinkHandler) error {
+func compressEntry(zipWriter *archiveWriter, path, relPath string, info os.FileInfo, handler *symlinkHandler) error {
 	// 处理软链接
 	if info.Mode()&os.ModeSymlink != 0 {
 		return compressSymlink(zipWriter, path, relPath, handler)
 	}
 
-	// 创建文件头
+	if !info.IsDir() {
+		return zipWriter.writeFile(path, filepath.ToSlash(relPath), info)
+	}
+
 	header, err := zip.FileInfoHeader(info)
 	if err != nil {
 		return errors.Wrapf(err, "failed to create zip header for: %s", path)
 	}
 
-	// 使用相对路径
-	header.Name = filepath.ToSlash(relPath)
-
-	// 处理目录
-	if info.IsDir() {
-		header.Name += "/"
-		header.Method = zip.Store
-		handler.markProcessed(path)
-
-		_, err = zipWriter.CreateHeader(header)
-		return err
-	}
-
-	// 处理文件
-	header.Method = zip.Deflate
-	return writeFileToZip(zipWriter, header, path)
+	header.Name = filepath.ToSlash(relPath) + "/"
+	header.Method = zip.Store
+	handler.markProcessed(path)
+	_, err = zipWriter.CreateHeader(header)
+	return err
 }
 
 // compressSymlink 压缩软链接
-func compressSymlink(zipWriter *zip.Writer, path, relPath string, handler *symlinkHandler) error {
+func compressSymlink(zipWriter *archiveWriter, path, relPath string, handler *symlinkHandler) error {
 	// 解析软链接
 	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -487,20 +439,11 @@ func compressSymlink(zipWriter *zip.Writer, path, relPath string, handler *symli
 		return walkSymlinkDir(zipWriter, realPath, relPath, handler)
 	}
 
-	// 如果是文件，创建文件条目
-	header, err := zip.FileInfoHeader(realInfo)
-	if err != nil {
-		return errors.Wrapf(err, "failed to create zip header for: %s", path)
-	}
-
-	header.Name = filepath.ToSlash(relPath)
-	header.Method = zip.Deflate
-
-	return writeFileToZip(zipWriter, header, realPath)
+	return zipWriter.writeFile(realPath, filepath.ToSlash(relPath), realInfo)
 }
 
 // walkSymlinkDir 遍历软链接指向的目录
-func walkSymlinkDir(zipWriter *zip.Writer, realPath, baseRelPath string, handler *symlinkHandler) error {
+func walkSymlinkDir(zipWriter *archiveWriter, realPath, baseRelPath string, handler *symlinkHandler) error {
 	return filepath.Walk(realPath, func(subPath string, subInfo os.FileInfo, err error) error {
 		if err != nil || subPath == realPath {
 			return err
@@ -565,74 +508,28 @@ func walkSymlinkDir(zipWriter *zip.Writer, realPath, baseRelPath string, handler
 			return nil
 		}
 
-		// 处理文件
-		header, err := zip.FileInfoHeader(subInfo)
-		if err != nil {
-			return errors.Wrapf(err, "failed to create zip header for: %s", subPath)
-		}
-
-		header.Name = filepath.ToSlash(finalRelPath)
-		header.Method = zip.Deflate
-
-		return writeFileToZip(zipWriter, header, subPath)
+		return zipWriter.writeFile(subPath, filepath.ToSlash(finalRelPath), subInfo)
 	})
 }
 
 // CompressFile 压缩单个文件
 func CompressFile(src, dst string) error {
-	// 检查文件状态
-	info, err := os.Lstat(src)
+	info, err := os.Stat(src)
 	if err != nil {
 		return errors.Wrapf(err, "failed to access source file: %s", src)
 	}
-
-	realPath := src
-	realInfo := info
-
-	// 处理软链接
-	if info.Mode()&os.ModeSymlink != 0 {
-		realPath, err = filepath.EvalSymlinks(src)
-		if err != nil {
-			return errors.Wrapf(err, "failed to evaluate symlink: %s", src)
-		}
-
-		realInfo, err = os.Stat(realPath)
-		if err != nil {
-			return errors.Wrapf(err, "failed to get real file info: %s", realPath)
-		}
-	}
-
-	// 检查是否为目录
-	if realInfo.IsDir() {
+	if info.IsDir() {
 		return errors.Newf("%s is a directory, not a file", src)
 	}
-
-	// 创建目标文件
-	zipFile, err := os.Create(dst)
-	if err != nil {
-		return errors.Wrapf(err, "failed to create zip file: %s", dst)
+	if sameFile(info, dst) {
+		return errors.New("zip output is the source file")
 	}
-	defer zipFile.Close()
-
-	// 使用缓冲写入器
-	bufferedWriter := bufio.NewWriterSize(zipFile, bufferSize)
-	defer bufferedWriter.Flush()
-
-	zipWriter := zip.NewWriter(bufferedWriter)
-	defer zipWriter.Close()
-
-	// 创建文件头
-	header, err := zip.FileInfoHeader(realInfo)
+	archive, err := createArchive(dst)
 	if err != nil {
-		return errors.Wrapf(err, "failed to create zip header for: %s", src)
+		return err
 	}
-
-	// 使用文件基名
-	header.Name = filepath.Base(src)
-	header.Method = zip.Deflate
-
-	// 写入文件内容
-	return writeFileToZip(zipWriter, header, realPath)
+	err = archive.writeFile(src, filepath.Base(src), info)
+	return errors.Join(err, archive.Close())
 }
 
 // ChownR 递归修改文件所有者（导出以保持向后兼容）
