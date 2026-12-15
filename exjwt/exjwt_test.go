@@ -17,31 +17,31 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-func setEnv(key, val string) func() {
-	old, ok := os.LookupEnv(key)
+func setJWTSecret(val string) func() {
+	old, ok := os.LookupEnv(envJWTSecret)
 	if val == "" {
-		_ = os.Unsetenv(key)
+		_ = os.Unsetenv(envJWTSecret)
 	} else {
-		_ = os.Setenv(key, val)
+		_ = os.Setenv(envJWTSecret, val)
 	}
 	return func() {
 		if ok {
-			_ = os.Setenv(key, old)
+			_ = os.Setenv(envJWTSecret, old)
 		} else {
-			_ = os.Unsetenv(key)
+			_ = os.Unsetenv(envJWTSecret)
 		}
 	}
 }
 
 func TestAuthRequiresSecret(t *testing.T) {
-	defer setEnv(envJWTSecret, "")()
+	defer setJWTSecret("")()
 	if _, err := Auth("alice", "uuid-1"); !errors.Is(err, ErrNoSecret) {
 		t.Fatalf("expected ErrNoSecret, got %v", err)
 	}
 }
 
 func TestAuthAndParseNormal(t *testing.T) {
-	defer setEnv(envJWTSecret, "test-secret-1234567890")()
+	defer setJWTSecret("test-secret-1234567890")()
 
 	user := "alice"
 	uid := "uuid-123"
@@ -90,7 +90,7 @@ func TestAuthAndParseNormal(t *testing.T) {
 }
 
 func TestAuthAdminTTL(t *testing.T) {
-	defer setEnv(envJWTSecret, "test-secret-admin")()
+	defer setJWTSecret("test-secret-admin")()
 	token, err := Auth("admin", "uuid-admin")
 	if err != nil {
 		t.Fatalf("Auth failed: %v", err)
@@ -112,7 +112,7 @@ func TestAuthAdminTTL(t *testing.T) {
 
 func TestParseAlgorithmMismatch(t *testing.T) {
 	key := []byte("sign-key-512")
-	defer setEnv(envJWTSecret, string(key))()
+	defer setJWTSecret(string(key))()
 
 	now := time.Now()
 	c := &Claims{
@@ -140,7 +140,7 @@ func TestParseAlgorithmMismatch(t *testing.T) {
 
 func TestParseExpired(t *testing.T) {
 	key := []byte("sign-key-expired")
-	defer setEnv(envJWTSecret, string(key))()
+	defer setJWTSecret(string(key))()
 	past := time.Now().Add(-2 * time.Minute) // beyond leeway
 	c := &Claims{
 		Username: "eve",
@@ -163,8 +163,9 @@ func TestParseExpired(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
 func Example() {
-	defer setEnv(envJWTSecret, "my-very-secret-key")()
+	defer setJWTSecret("my-very-secret-key")()
 	token, err := Auth("alice", "uuid-123")
 	if err != nil {
 		fmt.Println("auth error:", err)
