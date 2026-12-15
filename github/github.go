@@ -70,20 +70,8 @@ func (c *DefaultClient) ListTags(ctx context.Context, owner, repo string) ([]Tag
 	return result, nil
 }
 
-func (p *Pkg) listTags() (ts []Tag, err error) {
-	client := NewDefaultClient()
-	return client.ListTags(context.Background(), p.Owner, p.Repo)
-}
-
 func (p *Pkg) LastTag() (*Tag, error) {
-	tags, err := p.listTags()
-	if err != nil {
-		return nil, err
-	}
-	if len(tags) < 1 {
-		return nil, errors.New("no tags")
-	}
-	return &tags[0], nil
+	return p.LastTagWithClient(NewDefaultClient())
 }
 
 // LastTagWithClient 允许注入自定义客户端（便于测试）

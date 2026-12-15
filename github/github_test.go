@@ -96,11 +96,10 @@ func (m *MockGitHubClient) ListTags(ctx context.Context, owner, repo string) ([]
 // TestPkg_LastTag_Mock 使用mock测试核心逻辑（不依赖网络）
 func TestPkg_LastTag_Mock(t *testing.T) {
 	tests := []struct {
-		name    string
-		tags    []Tag
-		err     error
-		want    *Tag
-		wantErr bool
+		name string
+		tags []Tag
+		err  error
+		want *Tag
 	}{
 		{
 			name: "normal case with tags",
@@ -108,21 +107,15 @@ func TestPkg_LastTag_Mock(t *testing.T) {
 				{Name: "v1.0.0", Commit: Commit{SHA: "abc123", URL: "http://example.com"}},
 				{Name: "v0.9.0", Commit: Commit{SHA: "def456", URL: "http://example.com"}},
 			},
-			want:    &Tag{Name: "v1.0.0", Commit: Commit{SHA: "abc123", URL: "http://example.com"}},
-			wantErr: false,
+			want: &Tag{Name: "v1.0.0", Commit: Commit{SHA: "abc123", URL: "http://example.com"}},
 		},
 		{
-			name:    "empty tags should return error",
-			tags:    []Tag{},
-			want:    nil,
-			wantErr: true,
+			name: "empty tags should return error",
+			tags: []Tag{},
 		},
 		{
-			name:    "API error should propagate",
-			tags:    nil,
-			err:     assert.AnError,
-			want:    nil,
-			wantErr: true,
+			name: "API error should propagate",
+			err:  assert.AnError,
 		},
 	}
 
@@ -140,12 +133,15 @@ func TestPkg_LastTag_Mock(t *testing.T) {
 
 			got, err := p.LastTagWithClient(client)
 
-			if tt.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.Equal(t, tt.want, got)
+			switch {
+			case tt.err != nil:
+				assert.ErrorIs(t, err, tt.err)
+			case len(tt.tags) == 0:
+				assert.EqualError(t, err, "no tags")
+			default:
+				require.NoError(t, err)
 			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -161,7 +157,7 @@ func TestPkg_ListTags(t *testing.T) {
 		Repo:  "go",
 	}
 
-	tags, err := p.listTags()
+	tags, err := NewDefaultClient().ListTags(t.Context(), p.Owner, p.Repo)
 	require.NoError(t, err)
 	assert.NotEmpty(t, tags, "Go repository should have tags")
 
