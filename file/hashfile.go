@@ -14,14 +14,10 @@
 package file
 
 import (
-	"bufio"
-	"crypto"
+	"crypto/md5"
 	"encoding/hex"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"strings"
 )
 
 // Md5file 计算文件md5
@@ -32,28 +28,14 @@ func Md5file(filename string) (string, error) {
 	}
 	defer f.Close()
 
-	r := bufio.NewReader(f)
-
-	hash := crypto.MD5.New()
-	_, err = io.Copy(hash, r)
-	if err != nil {
+	hash := md5.New()
+	if _, err := io.Copy(hash, f); err != nil {
 		return "", err
 	}
-	out := hex.EncodeToString(hash.Sum(nil))
-	return out, nil
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// Md5FromLocal local md5
+// Deprecated: 请使用 Md5file。
 func Md5FromLocal(localPath string) (string, error) {
-	cmd := fmt.Sprintf("md5sum %s | cut -d\" \" -f1", localPath)
-	c := exec.Command("sh", "-c", cmd)
-	out, err := c.CombinedOutput()
-	if err != nil {
-		return "", err
-	}
-	md5 := string(out)
-	md5 = strings.ReplaceAll(md5, "\n", "")
-	md5 = strings.ReplaceAll(md5, "\r", "")
-
-	return md5, nil
+	return Md5file(localPath)
 }

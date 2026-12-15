@@ -23,7 +23,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/ergoapi/util/exstr"
@@ -169,27 +168,16 @@ func WriteFile(logPath, msg string, truncate bool) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	write := bufio.NewWriter(file)
-	write.WriteString(msg)
-	write.Flush()
-	return nil
+	_, err = file.WriteString(msg)
+	return errors.Join(err, file.Close())
 }
 
 // WriteFileWithLine 换行
 func WriteFileWithLine(logPath, msg string) error {
-	if !CheckFileExists(logPath) {
-		os.MkdirAll(filepath.Dir(logPath), 0755)
-	}
-	file, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0777)
-	if err != nil {
+	if err := Mkdir(filepath.Dir(logPath)); err != nil {
 		return err
 	}
-	defer file.Close()
-	write := bufio.NewWriter(file)
-	write.WriteString(msg + "\n")
-	write.Flush()
-	return nil
+	return WriteFile(logPath, msg+"\n", false)
 }
 
 // DirIsEmpty 验证目录是否为空
@@ -267,58 +255,43 @@ func RemoveFiles(path string) bool {
 }
 
 func ReadLines(fileName string) ([]string, error) {
-	var lines []string
-	if !CheckFileExists(fileName) {
-		return nil, errors.New("no such file")
-	}
-	file, err := os.Open(filepath.Clean(fileName))
+	file, err := os.Open(fileName)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	br := bufio.NewReader(file)
+	var lines []string
+	reader := bufio.NewReader(file)
 	for {
-		line, _, c := br.ReadLine()
-		if c == io.EOF {
-			break
+		line, err := reader.ReadString('\n')
+		if err == io.EOF {
+			if line != "" {
+				lines = append(lines, line)
+			}
+			return lines, nil
 		}
-		lines = append(lines, string(line))
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
 	}
-	return lines, nil
 }
 
-// ReadAll read file content
+// Deprecated: 请使用 os.ReadFile。
 func ReadAll(fileName string) ([]byte, error) {
-	// step1：check file exist
-	if !CheckFileExists(fileName) {
-		return nil, errors.New("no such file")
-	}
-	// step2：open file
-	file, err := os.Open(filepath.Clean(fileName))
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	// step3：read file content
-	content, err := os.ReadFile(filepath.Clean(fileName))
-	if err != nil {
-		return nil, err
-	}
-
-	return content, nil
+	return os.ReadFile(fileName)
 }
 
 // ReadFileOneLine 读取文件一行
 func ReadFileOneLine(fileName string) string {
-	file, err := os.OpenFile(fileName, os.O_CREATE|os.O_RDWR, os.ModePerm)
+	file, err := os.Open(fileName)
 	if err != nil {
 		return ""
 	}
 	defer file.Close()
 	buf := bufio.NewReader(file)
 	line, err := buf.ReadString('\n')
-	if err != nil {
+	if err != nil && err != io.EOF {
 		return ""
 	}
 	return line
@@ -374,26 +347,25 @@ func Copy(sourcePath string, targetPath string, overwrite bool) error {
 	}
 
 	return filepath.Walk(sourcePath, func(nextSourcePath string, fileInfo os.FileInfo, err error) error {
-		nextTargetPath := filepath.Join(targetPath, strings.TrimPrefix(nextSourcePath, sourcePath))
-		if fileInfo == nil {
-			return nil
+		if err != nil {
+			return err
 		}
-
+		if nextSourcePath == targetPath && fileInfo.IsDir() {
+			return filepath.SkipDir
+		}
+		nextTargetPath := filepath.Join(targetPath, strings.TrimPrefix(nextSourcePath, sourcePath))
+		if fileInfo.IsDir() {
+			return Mkdir(nextTargetPath)
+		}
 		if !fileInfo.Mode().IsRegular() {
 			return nil
 		}
 
-		if fileInfo.IsDir() {
-			_ = os.MkdirAll(nextTargetPath, os.ModePerm)
-			return Copy(nextSourcePath, nextTargetPath, overwrite)
-		}
-
-		_, statErr := os.Stat(nextTargetPath)
-		if statErr != nil {
+		_, statErr := os.Lstat(nextTargetPath)
+		if os.IsNotExist(statErr) {
 			return recursiveCopy.Copy(nextSourcePath, nextTargetPath)
 		}
-
-		return nil
+		return statErr
 	})
 }
 
@@ -451,36 +423,41 @@ func DirFilesList(sourcePath string, include, exclude []string) (files []string,
 	if len(include) > 0 {
 		var okfile []string
 		for _, i := range include {
-			ifiles := matchPattern(files, i, true)
+			ifiles, err := matchPattern(files, i, true)
+			if err != nil {
+				return nil, err
+			}
 			okfile = append(okfile, ifiles...)
 		}
 		files = exstr.DuplicateStrElement(okfile)
 	}
 	if len(exclude) > 0 {
 		for _, e := range exclude {
-			files = matchPattern(files, e, false)
+			files, err = matchPattern(files, e, false)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
 	return files, nil
 }
 
-func matchPattern(strs []string, pattern string, include bool) []string {
+func matchPattern(strs []string, pattern string, include bool) ([]string, error) {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
 	res := make([]string, 0)
-	re := regexp.MustCompile(pattern)
-	for _, s := range strs {
-		match := re.MatchString(s)
-		if !include {
-			match = !match
-		}
-		if match {
-			res = append(res, s)
+	for _, name := range strs {
+		if re.MatchString(name) == include {
+			res = append(res, name)
 		}
 	}
-	return res
+	return res, nil
 }
 
-// GetTempDir 返回用于临时文件的目录.
+// Deprecated: 请使用 os.TempDir。
 func GetTempDir() string {
 	return os.TempDir()
 }
@@ -491,7 +468,10 @@ func CountDirFiles(dirName string) int {
 		return 0
 	}
 	var count int
-	err := filepath.Walk(dirName, func(path string, info os.FileInfo, err error) error {
+	err := filepath.WalkDir(dirName, func(_ string, info fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
 		if info.IsDir() {
 			return nil
 		}
@@ -518,6 +498,5 @@ func ReadDir(dirname string) ([]fs.FileInfo, error) {
 		}
 		infos = append(infos, info)
 	}
-	sort.Slice(infos, func(i, j int) bool { return infos[i].Name() < infos[j].Name() })
 	return infos, nil
 }
