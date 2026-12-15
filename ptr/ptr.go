@@ -13,16 +13,16 @@
 
 package ptr
 
-// IntPtr int指针
+// Deprecated: Go 1.26 起请使用 new(p)。
 func IntPtr(p int) *int { return &p }
 
-// Int32Ptr int32指针
+// Deprecated: Go 1.26 起请使用 new(int32(p))。
 func Int32Ptr(p int32) *int32 { return &p }
 
-// Int64Ptr int64指针
+// Deprecated: Go 1.26 起请使用 new(int64(p))。
 func Int64Ptr(p int64) *int64 { return &p }
 
-// StringPtr 字符串指针
+// Deprecated: Go 1.26 起请使用 new(p)。
 func StringPtr(p string) *string { return &p }
 
 // ReverseStringPtr returns a string from a string pointer
@@ -33,7 +33,7 @@ func ReverseStringPtr(val *string) string {
 	return *val
 }
 
-// BoolPtr bool指针
+// Deprecated: Go 1.26 起请使用 new(p)。
 func BoolPtr(p bool) *bool { return &p }
 
 // ReverseBoolPtr returns a bool from a bool pointer
@@ -46,22 +46,30 @@ func ReverseBoolPtr(val *bool) bool {
 }
 
 func ArrayPtr2Ptr(ptrs []*string) []string {
-	var s []string
-	for _, i := range ptrs {
-		s = append(s, *i)
+	if len(ptrs) == 0 {
+		return nil
 	}
-	return s
+	values := make([]string, len(ptrs))
+	for index, ptr := range ptrs {
+		values[index] = ReverseStringPtr(ptr)
+	}
+	return values
 }
 
 func Array2Ptr(s []string) []*string {
-	var ptrs []*string
-	for _, i := range s {
-		ptrs = append(ptrs, StringPtr(i))
+	if len(s) == 0 {
+		return nil
+	}
+	ptrs := make([]*string, len(s))
+	for index, value := range s {
+		ptrs[index] = new(value)
 	}
 	return ptrs
 }
 
 // To returns a pointer to a shallow copy of v.
+//
+// Deprecated: Go 1.26 起请使用 new(v)，需要指定类型时使用 new(T(v))。
 func To[T any](v T) *T {
 	return &v
 }

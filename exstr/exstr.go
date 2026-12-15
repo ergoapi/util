@@ -15,7 +15,7 @@ package exstr
 
 import (
 	"math"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -51,44 +51,40 @@ func Str2Float64(s string) float64 {
 	return sf
 }
 
-// Str2Byte string to byte
+// Deprecated: 请使用 []byte(s)。
 func Str2Byte(s string) []byte {
 	return []byte(s)
 }
 
-// Int642Str int64 to string
+// Deprecated: 请使用 strconv.FormatInt(i, 10)。
 func Int642Str(i int64) string {
 	return strconv.FormatInt(i, 10)
 }
 
-// UInt642Str uint64 to string
+// Deprecated: 请使用 strconv.FormatUint(i, 10)。
 func UInt642Str(i uint64) string {
 	return strconv.FormatUint(i, 10)
 }
 
-// Int2Str int to string
+// Deprecated: 请使用 strconv.Itoa(i)。
 func Int2Str(i int) string {
 	return strconv.Itoa(i)
 }
 
-// Str2Bytes converts string to byte slice without a memory allocation.
+// Str2Bytes 返回与字符串共享内存的只读视图。需要写入时使用 Str2Byte。
 func Str2Bytes(s string) []byte {
-	return *(*[]byte)(unsafe.Pointer(
-		&struct {
-			string
-			Cap int
-		}{s, len(s)},
-	))
+	return unsafe.Slice(unsafe.StringData(s), len(s))
 }
 
-// Bytes2Str converts byte slice to string without a memory allocation.
+// Bytes2Str 与原切片共享内存，字符串使用期间不能修改原切片。
+//
+// Deprecated: 需要共享内存时请使用 UnsafeString(b)，否则使用 string(b)。
 func Bytes2Str(b []byte) string {
-	return *(*string)(unsafe.Pointer(&b))
+	return UnsafeString(b)
 }
 
 func IsEmptyLine(str string) bool {
-	re := regexp.MustCompile(`^\s*$`)
-	return re.MatchString(str)
+	return strings.Trim(str, " \t\r\n\f") == ""
 }
 
 func TrimWS(str string) string {
@@ -114,9 +110,7 @@ func SplitRemoveEmpty(s, sep string) []string {
 }
 
 func Merge(haystack []string, haystack2 []string) []string {
-	ret := append([]string{}, haystack...)
-	ret = append(ret, haystack2...)
-	return DuplicateStrElement(ret)
+	return unique(haystack, haystack2)
 }
 
 func Int64Float64(i int64) (string, float64) {
@@ -133,14 +127,7 @@ func Int64Float64(i int64) (string, float64) {
 	return t, k
 }
 
+// Deprecated: 请使用 slices.Equal。
 func StringsEqual(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := 0; i < len(left); i++ {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(left, right)
 }

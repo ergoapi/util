@@ -8,29 +8,16 @@ import "strings"
 // Proxy return proxy var
 func Proxy() map[string]string {
 	environ := map[string]string{}
-	if value := envAnyCase("no_proxy"); value != "" {
-		environ["no_proxy"] = value
-		environ["NO_PROXY"] = value
-	}
-	if value := envAnyCase("http_proxy"); value != "" {
-		environ["http_proxy"] = value
-		environ["HTTP_PROXY"] = value
-	}
-	if value := envAnyCase("https_proxy"); value != "" {
-		environ["https_proxy"] = value
-		environ["HTTPS_PROXY"] = value
+	for _, key := range []string{"no_proxy", "http_proxy", "https_proxy"} {
+		upper := strings.ToUpper(key)
+		value := getenv(upper)
+		if value == "" {
+			value = getenv(key)
+		}
+		if value != "" {
+			environ[key] = value
+			environ[upper] = value
+		}
 	}
 	return environ
-}
-
-func envAnyCase(name string) (value string) {
-	name = strings.ToUpper(name)
-	if value := getenv(name); value != "" {
-		return value
-	}
-	name = strings.ToLower(name)
-	if value := getenv(name); value != "" {
-		return value
-	}
-	return
 }

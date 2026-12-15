@@ -11,6 +11,9 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+// Package color 提供终端彩色文本和打印函数。
+//
+// Deprecated: 请由调用方选择终端样式库。
 package color
 
 import "fmt"
@@ -35,11 +38,10 @@ var (
 )
 
 func colorPrint(format string, color string, s ...any) string {
-	if len(s) == 0 {
-		return fmt.Sprint(color + format + reset)
+	if len(s) != 0 {
+		format = fmt.Sprintf(format, s...)
 	}
-	data := fmt.Sprintf(format, s...)
-	return fmt.Sprint(color + data + reset)
+	return color + format + reset
 }
 
 /************************直接打印不同颜色字符串**************************/

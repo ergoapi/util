@@ -9,8 +9,22 @@ package exstr
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 )
+
+func TestMergePreservesOrder(t *testing.T) {
+	got := Merge([]string{"b", "a", "b"}, []string{"a", "c"})
+	if !slices.Equal(got, []string{"b", "a", "c"}) || Merge(nil, nil) == nil {
+		t.Errorf("unexpected merge result %v", got)
+	}
+}
+
+func TestEmptyLineWhitespace(t *testing.T) {
+	if !IsEmptyLine(" \t\r\n\f") || IsEmptyLine("\v") || IsEmptyLine("\u3000") {
+		t.Error("expected the original ASCII whitespace set")
+	}
+}
 
 func TestInt64Float64(t *testing.T) {
 	tests := []struct {

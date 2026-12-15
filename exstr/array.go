@@ -13,71 +13,52 @@
 
 package exstr
 
-// DuplicateInt64ElementInt64 数组去重
-func DuplicateInt64ElementInt64(addrs []int64) []int64 {
-	result := make([]int64, 0, len(addrs))
-	temp := map[int64]struct{}{}
-	for _, item := range addrs {
-		if _, ok := temp[item]; !ok {
-			temp[item] = struct{}{}
-			result = append(result, item)
+import "slices"
+
+func unique[T comparable](lists ...[]T) []T {
+	size := 0
+	for _, list := range lists {
+		size += len(list)
+	}
+	result := make([]T, 0, size)
+	seen := make(map[T]struct{})
+	for _, list := range lists {
+		for _, item := range list {
+			if _, found := seen[item]; !found {
+				seen[item] = struct{}{}
+				result = append(result, item)
+			}
 		}
 	}
 	return result
+}
+
+// DuplicateInt64ElementInt64 数组去重
+func DuplicateInt64ElementInt64(addrs []int64) []int64 {
+	return unique(addrs)
 }
 
 // DuplicateIntElementInt 数组去重
 func DuplicateIntElementInt(addrs []int) []int {
-	result := make([]int, 0, len(addrs))
-	temp := map[int]struct{}{}
-	for _, item := range addrs {
-		if _, ok := temp[item]; !ok {
-			temp[item] = struct{}{}
-			result = append(result, item)
-		}
-	}
-	return result
+	return unique(addrs)
 }
 
 // DuplicateStrElement 字符串去重
 func DuplicateStrElement(addrs []string) []string {
-	result := make([]string, 0, len(addrs))
-	temp := map[string]struct{}{}
-	for _, item := range addrs {
-		if _, ok := temp[item]; !ok {
-			temp[item] = struct{}{}
-			result = append(result, item)
-		}
-	}
-	return result
+	return unique(addrs)
 }
 
-// StringArrayContains 字符串数组是否包含某字符串
+// Deprecated: 请使用 slices.Contains。
 func StringArrayContains(arr []string, str string) bool {
-	for _, s := range arr {
-		if s == str {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(arr, str)
 }
 
-// Int64ArrayContains 数组是否包含某字符串
+// Deprecated: 请使用 slices.Contains。
 func Int64ArrayContains(addrs []int64, i int64) bool {
-	for _, s := range addrs {
-		if s == i {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(addrs, i)
 }
 
-// IntArrayContains 数组是否包含某字符串
+// Deprecated: 请使用 slices.Contains。
 func IntArrayContains(addrs []int, i int) bool {
-	for _, s := range addrs {
-		if s == i {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(addrs, i)
 }

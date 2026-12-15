@@ -67,20 +67,13 @@ func (o Format) Write(out io.Writer, w Writer) error {
 
 // ParseFormat takes a raw string and returns the matching Format.
 // If the format does not exists, ErrInvalidFormatType is returned
-func ParseFormat(s string) (out Format, err error) {
-	switch s {
-	case Table.String():
-		out, err = Table, nil
-	case JSON.String():
-		out, err = JSON, nil
-	case YAML.String():
-		out, err = YAML, nil
-	case Text.String():
-		out, err = Text, nil
+func ParseFormat(s string) (Format, error) {
+	switch format := Format(s); format {
+	case Table, JSON, YAML, Text:
+		return format, nil
 	default:
-		out, err = "", ErrInvalidFormatType
+		return "", ErrInvalidFormatType
 	}
-	return
 }
 
 // Writer is an interface that any type can implement to write supported formats

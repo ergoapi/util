@@ -22,5 +22,5 @@ import "unsafe"
 //
 //nolint:gosec // unsafe is used for better performance here
 func UnsafeString(b []byte) string {
-	return *(*string)(unsafe.Pointer(&b))
+	return unsafe.String(unsafe.SliceData(b), len(b))
 }

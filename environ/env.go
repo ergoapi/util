@@ -14,6 +14,7 @@
 package environ
 
 import (
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -61,13 +62,8 @@ func Environ() map[string]string {
 	envMap := make(map[string]string, len(envList))
 
 	for _, str := range envList {
-		nodes := strings.SplitN(str, "=", 2)
-
-		if len(nodes) < 2 {
-			envMap[nodes[0]] = ""
-		} else {
-			envMap[nodes[0]] = nodes[1]
-		}
+		key, value, _ := strings.Cut(str, "=")
+		envMap[key] = value
 	}
 	return envMap
 }
@@ -75,22 +71,20 @@ func Environ() map[string]string {
 // Expand is a helper function to expand the PATH parameter in
 // the pipeline environment.
 func Expand(env map[string]string) map[string]string {
-	c := map[string]string{}
-	for k, v := range env {
-		c[k] = v
+	expanded := make(map[string]string, len(env))
+	maps.Copy(expanded, env)
+	if path := expanded["PATH"]; path != "" {
+		expanded["PATH"] = os.Expand(path, getenv)
 	}
-	if path := c["PATH"]; path != "" {
-		c["PATH"] = os.Expand(path, getenv)
-	}
-	return c
+	return expanded
 }
 
-// Setenv 设置一个环境变量的值.
+// Deprecated: 请使用 os.Setenv。
 func Setenv(varname, data string) error {
 	return os.Setenv(varname, data)
 }
 
-// Unsetenv 删除一个环境变量.
+// Deprecated: 请使用 os.Unsetenv。
 func Unsetenv(varname string) error {
 	return os.Unsetenv(varname)
 }
