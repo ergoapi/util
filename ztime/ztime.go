@@ -22,138 +22,129 @@ func init() {
 }
 
 // YesterdayNow 昨天此刻
+//
+// Deprecated: 请使用 carbon.Yesterday("Asia/Shanghai").ToDateTimeString()。
 func YesterdayNow() string {
 	return carbon.Yesterday().ToDateTimeString()
 }
 
 // YesterdayDate 昨天日期
+//
+// Deprecated: 请使用 carbon.Yesterday("Asia/Shanghai").ToDateString()。
 func YesterdayDate() string {
 	return carbon.Yesterday().ToDateString()
 }
 
 // YesterdayTimestamp 昨天时间戳秒
+//
+// Deprecated: 请使用 carbon.Yesterday("Asia/Shanghai").Timestamp()。
 func YesterdayTimestamp() int64 {
 	return carbon.Yesterday().Timestamp()
 }
 
 // Now 当前时间
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").ToDateTimeString()。
 func Now() string {
 	return carbon.Now().ToDateTimeString()
 }
 
 // NowDate 今天日期
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").ToDateString()。
 func NowDate() string {
 	return carbon.Now().ToDateString()
 }
 
 // NowTimestamp 当前时间戳秒
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").Timestamp()。
 func NowTimestamp() int64 {
 	return carbon.Now().Timestamp()
 }
 
 // TomorrowNow 明天此刻
+//
+// Deprecated: 请使用 carbon.Tomorrow("Asia/Shanghai").ToDateTimeString()。
 func TomorrowNow() string {
 	return carbon.Tomorrow().ToDateTimeString()
 }
 
 // TomorrowDate 明天日期
+//
+// Deprecated: 请使用 carbon.Tomorrow("Asia/Shanghai").ToDateString()。
 func TomorrowDate() string {
 	return carbon.Tomorrow().ToDateString()
 }
 
 // TomorrowTimestamp 明天时间戳秒
+//
+// Deprecated: 请使用 carbon.Tomorrow("Asia/Shanghai").Timestamp()。
 func TomorrowTimestamp() int64 {
 	return carbon.Tomorrow().Timestamp()
 }
 
 // Minute 当前时间minutes分钟数后
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddMinutes(minutes).ToDateTimeString()。
 func Minute(minutes int) string {
-	if minutes >= 0 {
-		return carbon.Now().AddMinutes(minutes).ToDateTimeString()
-	}
-	// 负数则减去minutes分钟
-	minutes = -minutes
-	return carbon.Now().SubMinutes(minutes).ToDateTimeString()
+	return carbon.Now().AddMinutes(minutes).ToDateTimeString()
 }
 
 // MinuteTimestamp 当前时间minutes分钟数后时间戳秒
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddMinutes(minutes).Timestamp()。
 func MinuteTimestamp(minutes int) int64 {
-	if minutes >= 0 {
-		return carbon.Now().AddMinutes(minutes).Timestamp()
-	}
-	// 负数则减去minutes分钟
-	minutes = -minutes
-	return carbon.Now().SubMinutes(minutes).Timestamp()
+	return carbon.Now().AddMinutes(minutes).Timestamp()
 }
 
 // Hour 当前时间hours小时数后
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddHours(hours).ToDateTimeString()。
 func Hour(hours int) string {
-	if hours >= 0 {
-		return carbon.Now().AddHours(hours).ToDateTimeString()
-	}
-	// 负数则减去hours小时
-	hours = -hours
-	return carbon.Now().SubHours(hours).ToDateTimeString()
+	return carbon.Now().AddHours(hours).ToDateTimeString()
 }
 
 // HourTimestamp 当前时间hours小时数后时间戳秒
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddHours(hours).Timestamp()。
 func HourTimestamp(hours int) int64 {
-	if hours >= 0 {
-		return carbon.Now().AddHours(hours).Timestamp()
-	}
-	// 负数则减去hours小时
-	hours = -hours
-	return carbon.Now().SubHours(hours).Timestamp()
+	return carbon.Now().AddHours(hours).Timestamp()
 }
 
 // HourDate 当前时间hours小时数后日期
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddHours(hours).ToDateString()。
 func HourDate(hours int) string {
-	if hours >= 0 {
-		return carbon.Now().AddHours(hours).ToDateString()
-	}
-	// 负数则减去hours小时
-	hours = -hours
-	return carbon.Now().SubHours(hours).ToDateString()
+	return carbon.Now().AddHours(hours).ToDateString()
 }
 
 // Day 当前时间day天数后
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddDays(day).ToDateTimeString()。
 func Day(day int) string {
-	if day >= 0 {
-		return carbon.Now().AddDays(day).ToDateTimeString()
-	}
-	// 负数则减去days天
-	day = -day
-	return carbon.Now().SubDays(day).ToDateTimeString()
+	return carbon.Now().AddDays(day).ToDateTimeString()
 }
 
 // DayDate 当前时间day天数后日期
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddDays(day).ToDateString()。
 func DayDate(day int) string {
-	if day >= 0 {
-		return carbon.Now().AddDays(day).ToDateString()
-	}
-	// 负数则减去days天
-	day = -day
-	return carbon.Now().SubDays(day).ToDateString()
+	return carbon.Now().AddDays(day).ToDateString()
 }
 
 // Month 当前时间month月数后
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddMonthsNoOverflow(month).ToDateTimeString()。
 func Month(month int) string {
-	if month >= 0 {
-		return carbon.Now().AddMonthsNoOverflow(month).ToDateTimeString()
-	}
-	// 负数则减去months月
-	month = -month
-	return carbon.Now().SubMonthsNoOverflow(month).ToDateTimeString()
+	return carbon.Now().AddMonthsNoOverflow(month).ToDateTimeString()
 }
 
 // MonthDate 当前时间month月数后日期
+//
+// Deprecated: 请使用 carbon.Now("Asia/Shanghai").AddMonthsNoOverflow(month).ToDateString()。
 func MonthDate(month int) string {
-	if month >= 0 {
-		return carbon.Now().AddMonthsNoOverflow(month).ToDateString()
-	}
-	// 负数则减去months月
-	month = -month
-	return carbon.Now().SubMonthsNoOverflow(month).ToDateString()
+	return carbon.Now().AddMonthsNoOverflow(month).ToDateString()
 }
 
 // DaysInYear 获取指定时间所在年份的天数, 如果未指定时间, 则获取当前时间所在年份的天数
@@ -624,10 +615,10 @@ func GetDayInfo(t ...string) (*DayInfo, error) {
 	lm := ld.GetLunarMonth()
 
 	info := &DayInfo{
-		Date:       c.ToDateString(),
-		DayOfYear:  c.DayOfYear(),
-		WeekOfYear: c.WeekOfYear(),
-		LunarDate:  ld.String(),
+		Date:        c.ToDateString(),
+		DayOfYear:   c.DayOfYear(),
+		WeekOfYear:  c.WeekOfYear(),
+		LunarDate:   ld.String(),
 		LunarSeason: lm.GetSeason().GetName(),
 	}
 

@@ -96,8 +96,7 @@ func IsWorkday(date string) (bool, error) {
 
 // TodayNeedWork 判断今天是否需要工作
 func TodayNeedWork() bool {
-	today := NowDate()
-	h, err := GetHoliday(today)
+	h, err := TodayHolidayInfo()
 	if err != nil {
 		return true // 出错默认需要工作
 	}
@@ -106,23 +105,23 @@ func TodayNeedWork() bool {
 
 // TodayHolidayInfo 获取今天的节假日信息
 func TodayHolidayInfo() (*Holiday, error) {
-	return GetHoliday(NowDate())
+	return GetHoliday(carbon.Now().ToDateString())
 }
 
 // TomorrowHolidayInfo 获取明天的节假日信息
 func TomorrowHolidayInfo() (*Holiday, error) {
-	return GetHoliday(TomorrowDate())
+	return GetHoliday(carbon.Tomorrow().ToDateString())
 }
 
 // YesterdayHolidayInfo 获取昨天的节假日信息
 func YesterdayHolidayInfo() (*Holiday, error) {
-	return GetHoliday(YesterdayDate())
+	return GetHoliday(carbon.Yesterday().ToDateString())
 }
 
 // NextWorkday 获取下一个工作日
 func NextWorkday() (string, error) {
 	for i := 1; i <= 365; i++ {
-		date := DayDate(i)
+		date := carbon.Now().AddDays(i).ToDateString()
 		isWork, err := IsWorkday(date)
 		if err != nil {
 			continue
@@ -137,7 +136,7 @@ func NextWorkday() (string, error) {
 // PrevWorkday 获取上一个工作日
 func PrevWorkday() (string, error) {
 	for i := -1; i >= -365; i-- {
-		date := DayDate(i)
+		date := carbon.Now().AddDays(i).ToDateString()
 		isWork, err := IsWorkday(date)
 		if err != nil {
 			continue
